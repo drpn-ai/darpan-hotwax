@@ -9,6 +9,7 @@ import darpan.facade.common.DataManagerSupport
 import darpan.facade.common.TenantAccessSupport
 import darpan.facade.reconciliation.RunExtractSupport
 import darpan.reconciliation.automation.AutomationExecutionSupport
+import darpan.reconciliation.automation.AutomationWindows
 import darpan.reconciliation.automation.SourceSystemConnectorSupport
 import darpan.reconciliation.conclusion.ExcludedRecordsSidecar
 import darpan.reconciliation.conclusion.RunConclusionSupport
@@ -520,7 +521,7 @@ class HotWaxRollingCopyParityTests {
      */
     private Map scheduled(List<Map> calls, String token) {
         Map automation = [automationId: "RCP_AUTO", companyUserGroupId: A, compareScopeId: "RCP_SCOPE",
-                          relativeWindowTypeEnumId: AutomationExecutionSupport.WINDOW_PREVIOUS_DAY]
+                          relativeWindowTypeEnumId: AutomationWindows.WINDOW_PREVIOUS_DAY]
         Map source = [automationId: "RCP_AUTO", fileSide: "FILE_1", systemEnumId: "OMS_RETURNS_GQL", companyUserGroupId: A,
                       sourceTypeEnumId: AutomationExecutionSupport.AUTOMATION_SOURCE_API,
                       safeMetadataJson: JsonOutput.toJson([extractServiceName: RETURNS_EXTRACT, parameters: [omsRestSourceConfigId: CONN]])]
