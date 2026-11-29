@@ -118,7 +118,7 @@ class OmsProductsKeepParityTests {
         assertEquals(["1001", "HOTWAX-ONLY:P02"], parity.keptKeys)
         assertEquals(["1003": "A:3", "1005": "A:1", "1006": "A:1", "1007": "A:2", "DUPLICATE:1003:P04": "A:3"], parity.setAsideBy,
                 "R22 owns the not-selling products, the allowlist the product with no type, the boolean rule both holders of 1003")
-        Map rule2 = (KeepArtifacts.readSummary(parity.file as File).configuredExclusions as List<Map>).find { it.sequenceNum == 2 }
+        Map rule2 = (KeepArtifacts.forExtract(parity.file as File).configuredExclusions as List<Map>).find { it.sequenceNum == 2 }
         assertEquals([0, 1], [rule2.excludedCount, rule2.fieldAbsentCount], "P07 has no type: field absent, as the read counted it")
         assertEquals("EXCLUDED", presence(parity, "1005"), "the side file names what R22 set aside, so a cause can name it")
     }
@@ -144,7 +144,7 @@ class OmsProductsKeepParityTests {
     void noRuleRunsNoKeep() {
         Map parity = assertParity([])
         assertEquals(7, (parity.keptKeys as List).size(), "every record the read builds, all kept")
-        assertNull(KeepArtifacts.readSummary(parity.file as File), "no rule, no .keep.json")
+        assertNull(KeepArtifacts.forExtract(parity.file as File), "no rule, no .keep.json")
         assertFalse(parity.unknownWhenAbsent as boolean)
     }
 
@@ -162,7 +162,7 @@ class OmsProductsKeepParityTests {
         assertEquals(before.droppedBy, after.setAsideBy, "set aside")
 
         // counts: per tenant rule (no built-in line), what was kept, and the read's own metadata
-        Map summary = KeepArtifacts.readSummary(after.file as File)
+        Map summary = KeepArtifacts.forExtract(after.file as File)
         if (tenantRows) {
             assertEquals(before.configuredExclusions, summary.configuredExclusions, "configuredExclusions")
             assertEquals([], summary.builtIn, "the products read declares no built-in Keep line")

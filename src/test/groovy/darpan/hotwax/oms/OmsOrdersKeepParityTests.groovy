@@ -140,7 +140,7 @@ class OmsOrdersKeepParityTests {
         assertTrue((after.setAside as List<Map>).every { Map r -> r.keySet().containsAll(ORDER_BASE) }, "set aside with the kept projection")
 
         // counts: per rule, the exchange count and what was kept
-        Map summary = KeepArtifacts.readSummary(after.file as File)
+        Map summary = KeepArtifacts.forExtract(after.file as File)
         assertEquals(before.configuredExclusions, summary.configuredExclusions)
         assertEquals([[sequenceNum: 0, label: "isExchangeOrder", setAsideCount: before.exchangeCount]], summary.builtIn)
         assertEquals((before.kept as List).size(), summary.keptCount as int)
@@ -165,7 +165,7 @@ class OmsOrdersKeepParityTests {
         assertEquals(before.kept, (after.kept as List<Map>).collect { Map r -> r.subMap(ORDER_BASE) })
         assertEquals([O4: "BUILT_IN:0", O5: "BUILT_IN:0"], after.setAsideBy)
         assertEquals(before.droppedBy, after.setAsideBy)
-        Map summary = KeepArtifacts.readSummary(after.file as File)
+        Map summary = KeepArtifacts.forExtract(after.file as File)
         assertEquals([], summary.configuredExclusions)
         assertEquals([[sequenceNum: 0, label: "isExchangeOrder", setAsideCount: 2]], summary.builtIn)
         assertConcludesTheSame(before, after, orders().collect { [orderId: it.orderId] }, ["orderId"])
@@ -188,7 +188,7 @@ class OmsOrdersKeepParityTests {
         assertEquals([:], after.setAsideBy, "nothing is set aside: every kept order says N")
         assertEquals(["O1", "O2", "O3", "O6", "O8", "O9", "O10", "O11"], (after.kept as List<Map>)*.orderId,
                 "every sales order but the exchanges, which the read left out")
-        Map rule = (KeepArtifacts.readSummary(after.file as File).configuredExclusions as List<Map>)[0]
+        Map rule = (KeepArtifacts.forExtract(after.file as File).configuredExclusions as List<Map>)[0]
         assertEquals([0, 0], [rule.excludedCount, rule.fieldAbsentCount])
     }
 
@@ -205,7 +205,7 @@ class OmsOrdersKeepParityTests {
         assertEquals(["O1", "O2", "O3", "O4", "O5", "O6", "O8", "O9", "O10", "O11"], (window.kept as List<Map>)*.orderId)
         assertEquals(["O4", "O5"], (window.kept as List<Map>).findAll { it.isExchangeOrder == "Y" }*.orderId)
         assertEquals([:], window.setAsideBy)
-        assertEquals(null, KeepArtifacts.readSummary(window.file as File), "no Keep ran: no built-in line applies and no tenant rows")
+        assertEquals(null, KeepArtifacts.forExtract(window.file as File), "no Keep ran: no built-in line applies and no tenant rows")
 
         Map ruled = afterKeep("OMS_GQL", orders(), orderRows(), ORDER_BASE, null, "orders-with-exchanges-ruled.json", keepsThem)
         assertTrue((ruled.kept as List<Map>)*.orderId.contains("O4"))
@@ -237,7 +237,7 @@ class OmsOrdersKeepParityTests {
         assertFalse(after.setAsideBy.values().contains("A:4"), "statusId is the unit's: ORDER_CANCELLED on U5's order matches no unit")
 
         // counts per rule, and what was kept
-        Map summary = KeepArtifacts.readSummary(after.file as File)
+        Map summary = KeepArtifacts.forExtract(after.file as File)
         assertEquals(before.configuredExclusions, summary.configuredExclusions)
         assertEquals([], summary.builtIn, "no built-in Keep line at unit grain")
         assertEquals((before.kept as List).size(), summary.keptCount as int)

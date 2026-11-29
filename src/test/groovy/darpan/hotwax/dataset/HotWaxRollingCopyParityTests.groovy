@@ -435,7 +435,7 @@ class HotWaxRollingCopyParityTests {
             Map servedDoc = json(new File(served.result.fileLocation as String))
             assertEquals(json(new File(run.result.fileLocation as String)).records, servedDoc.records, "the live read's records")
             assertEquals(keptOrderIds(run), keptOrderIds(served), "Spark Keep keeps the same orders of both")
-            Map rule = KeepArtifacts.readSummary(new File(served.result.fileLocation as String)).configuredExclusions[0] as Map
+            Map rule = KeepArtifacts.forExtract(new File(served.result.fileLocation as String)).configuredExclusions[0] as Map
             assertEquals([1, 0], [rule.excludedCount, rule.fieldAbsentCount], "O008 set aside on its field")
         } finally {
             ec.entity.find("darpan.rule.RuleSetCompareSourceFilter").condition("compareScopeId", "RCP_OLACK").disableAuthz().deleteAll()

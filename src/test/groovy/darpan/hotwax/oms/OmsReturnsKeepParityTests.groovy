@@ -194,7 +194,7 @@ class OmsReturnsKeepParityTests {
         assertEquals(["R04", "R05", "R06", "R07", "R08"], (parity.setAsideBy as Map).keySet() as List)
         // OC67 (S03a): the rows file names R04, which a built-in line set aside, so it reads EXCLUDED (the old read said ABSENT)
         assertEquals("EXCLUDED", RunConclusionSupport.lookup(parity.after.index, ConclusionKeySupport.compareKey([returnId: "R04"], ["returnId"], null)).presence)
-        assertEquals([], KeepArtifacts.readSummary(parity.file as File).configuredExclusions)
+        assertEquals([], KeepArtifacts.forExtract(parity.file as File).configuredExclusions)
     }
 
     /**
@@ -206,7 +206,7 @@ class OmsReturnsKeepParityTests {
         Map parity = assertParity([:], rows([[sequenceNum: 1, fieldExpression: '$.records[*].statusId', operator: "EXCLUDE_IN",
                                               filterValues: "RETURN_CANCELLED"]]), false)
         assertFalse(parity.after.unknownWhenAbsent as boolean)
-        Map rule = (KeepArtifacts.readSummary(parity.file as File).configuredExclusions as List<Map>)[0]
+        Map rule = (KeepArtifacts.forExtract(parity.file as File).configuredExclusions as List<Map>)[0]
         assertEquals([0, 0], [rule.excludedCount, rule.fieldAbsentCount])
     }
 
@@ -247,9 +247,9 @@ class OmsReturnsKeepParityTests {
 
         Set<String> kept = KeepStepSupport.keptValues(ec, file, sideKeep, "returnId")
         assertEquals(["R01", "R02", "R03", "R09", "R10", "R11"], kept as List, "the keyed read's own scope, all kept")
-        Map rule = (KeepArtifacts.readSummary(file).configuredExclusions as List<Map>)[0]
+        Map rule = (KeepArtifacts.forExtract(file).configuredExclusions as List<Map>)[0]
         assertEquals([0, 0], [rule.excludedCount, rule.fieldAbsentCount], "nothing set aside, none for want of the class")
-        assertEquals(0, KeepArtifacts.readSummary(file).setAsideCount as int)
+        assertEquals(0, KeepArtifacts.forExtract(file).setAsideCount as int)
     }
 
     // ------------------------------------------------------------------------------------------------------------ parity
@@ -275,7 +275,7 @@ class OmsReturnsKeepParityTests {
         assertEquals(before.droppedBy, after.setAsideBy, "${label}: set aside")
 
         // counts: per tenant rule, per built-in line, what was kept, and the read's own counts
-        Map summary = KeepArtifacts.readSummary(after.file as File)
+        Map summary = KeepArtifacts.forExtract(after.file as File)
         assertEquals(before.configuredExclusions, summary.configuredExclusions, "${label}: configuredExclusions")
         assertEquals(before.builtIn, (summary.builtIn as List<Map>).collectEntries { [(it.sequenceNum as int): it.setAsideCount as int] },
                 "${label}: built-in set-aside counts")
