@@ -81,7 +81,7 @@ if (!ec.message.hasError()) {
         OmsExtractSupport.requireWritableTenantConfig(
                 existingConfig ? [companyUserGroupId: existingConfig.companyUserGroupId] : null,
                 activeTenantUserGroupId,
-                TenantAccessSupport.hasActiveTenantRunAccess(ec),
+                TenantAccessSupport.hasActiveTenantRunAccessLive(ec),
                 isSharedPeer
         )
         if (configIdValue && existingConfig == null) ec.message.addError("Requested OMS source config was not found.")
