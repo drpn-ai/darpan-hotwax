@@ -1,5 +1,7 @@
 package darpan.hotwax.oms
 
+import darpan.common.BoundedDecimal
+
 import static darpan.common.ValueSupport.normalizeBlankToNull as normalize
 
 /**
@@ -53,8 +55,9 @@ class OmsOrderLineUnitSupport {
         String omsOrderDate = normalize(order.get("orderDate"))
         String customerName = customerNameOf(order)
         // DAR-BE-118: an order whose payment was taken back never reaches NetSuite; its total is then 0.
-        BigDecimal orderGrandTotal = normalize(order.get("grandTotal")) ?
-                new BigDecimal(new BigDecimal(normalize(order.get("grandTotal"))).stripTrailingZeros().toPlainString()) : null
+        // OC242: NaN or a total BoundedDecimal cannot bound is no total, never a billion digits written out.
+        BigDecimal grandTotal = BoundedDecimal.of(normalize(order.get("grandTotal")))
+        BigDecimal orderGrandTotal = grandTotal != null ? new BigDecimal(grandTotal.toPlainString()) : null
         // DAR-UI-044: conclusion rules read the unit row alone, and the channel decides "POS order".
         String salesChannelEnumId = normalize(order.get("salesChannelEnumId"))
         String netsuiteOrderId = netsuiteOrderIdOf(order)

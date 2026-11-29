@@ -1,5 +1,7 @@
 package darpan.hotwax.oms
 
+import darpan.common.BoundedDecimal
+
 import java.time.Instant
 
 /**
@@ -167,15 +169,21 @@ class OmsGqlReturnAssembler {
         return byPayment.values().inject(BigDecimal.ZERO) { BigDecimal a, BigDecimal b -> a + b }
     }
 
+    /** A response's number to add or multiply, its scale kept; blank, NaN or one BoundedDecimal cannot bound adds nothing (OC242). */
     private static BigDecimal decimal(Object v) {
-        if (v == null || !v.toString().trim()) return BigDecimal.ZERO
-        return new BigDecimal(v.toString().trim())
+        BigDecimal number = BoundedDecimal.exact(v)
+        return number != null ? number : BigDecimal.ZERO
     }
 
-    /** Value-equal to REST and printable: BigDecimal("140").stripTrailingZeros() alone prints 1.4E+2. */
+    /**
+     * Value-equal to REST and printable: BigDecimal("140").stripTrailingZeros() alone prints 1.4E+2. Blank is 0; NaN or a
+     * number BoundedDecimal cannot bound is no number (OC242: 1E999999999 is never written out).
+     */
     private static BigDecimal number(Object v) {
         if (v == null) return null
-        return new BigDecimal(decimal(v).stripTrailingZeros().toPlainString())
+        if (!v.toString().trim()) return BigDecimal.ZERO
+        BigDecimal number = BoundedDecimal.of(v)
+        return number != null ? new BigDecimal(number.toPlainString()) : null
     }
 
     private static String normalize(Object v) {

@@ -1,5 +1,7 @@
 package darpan.hotwax.oms
 
+import darpan.common.BoundedDecimal
+
 /**
  * GraphQL order nodes (+ the page's EXCHANGE assocs) -> documents the REST shaper accepts unchanged.
  *
@@ -34,10 +36,10 @@ class OmsGqlOrderGrainAssembler {
         for (Map row : (itemRows ?: [])) {
             String orderId = row?.get("orderId") as String
             if (!orderId || !seen.add("${orderId}|${row.get('orderItemSeqId')}".toString())) continue
-            // HotWax answers quantity as a JSON number (1), sometimes as text ("1.000000"); either counts.
-            Object raw = row.get("quantity")
-            Object q = raw instanceof Number ? new BigDecimal(raw.toString()) : toDecimal(raw)
-            sums.put(orderId, (sums.get(orderId) ?: BigDecimal.ZERO) + (q instanceof BigDecimal ? (BigDecimal) q : BigDecimal.ZERO))
+            // HotWax answers quantity as a JSON number (1), sometimes as text ("1.000000"); either counts. NaN or a quantity
+            // BoundedDecimal cannot bound counts nothing (OC242: 1E999999999 is never summed or written out).
+            BigDecimal q = BoundedDecimal.of(row.get("quantity"))
+            sums.put(orderId, (sums.get(orderId) ?: BigDecimal.ZERO) + (q != null ? q : BigDecimal.ZERO))
         }
         Map<String, BigDecimal> exchanged = [:]
         (originalOfExchange ?: [:]).each { String exchangeId, String originalId ->
@@ -56,9 +58,11 @@ class OmsGqlOrderGrainAssembler {
         try { return java.time.Instant.parse(value.toString()).toEpochMilli() } catch (Exception ignored) { return value }
     }
 
+    /** Text as its number, scale kept; text BoundedDecimal cannot bound (NaN, 1E999999999) stays as it came (OC242). */
     private static Object toDecimal(Object value) {
         if (!(value instanceof CharSequence)) return value
-        try { return new BigDecimal(value.toString().trim()) } catch (Exception ignored) { return value }
+        BigDecimal number = BoundedDecimal.exact(value)
+        return number != null ? number : value
     }
 
     /**
