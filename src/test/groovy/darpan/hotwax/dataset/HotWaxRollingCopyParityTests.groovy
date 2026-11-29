@@ -9,6 +9,7 @@ import darpan.facade.common.DataManagerSupport
 import darpan.facade.common.TenantAccessSupport
 import darpan.facade.reconciliation.RunExtractSupport
 import darpan.reconciliation.automation.AutomationExecutionSupport
+import darpan.reconciliation.automation.AutomationExtractStep
 import darpan.reconciliation.automation.AutomationWindows
 import darpan.reconciliation.automation.SourceSystemConnectorSupport
 import darpan.reconciliation.conclusion.ExcludedRecordsSidecar
@@ -516,7 +517,7 @@ class HotWaxRollingCopyParityTests {
     }
 
     /**
-     * One scheduled FILE_1 side through AutomationExecutionSupport.callConfiguredSourceExtractor; the live extractor is the
+     * One scheduled FILE_1 side through AutomationExtractStep.callConfiguredSourceExtractor; the live extractor is the
      * stub below. The result is the extract's file, under one compare label for both runs.
      */
     private Map scheduled(List<Map> calls, String token) {
@@ -531,10 +532,10 @@ class HotWaxRollingCopyParityTests {
         List<String> errors = []
         try {
             // the run loop says its compare takes keepBySide (DAR-BE-318, Task 14), so a Spark side leaves Keep to Spark
-            out = AutomationExecutionSupport.callConfiguredSourceExtractor(ec, automation, source,
+            out = AutomationExtractStep.callConfiguredSourceExtractor(ec, automation, source,
                     [childWindowStartDate: START, childWindowEndDate: END],
                     [automationExecutionId: "RCP_EXEC_${seq}".toString(), sideOutputLocation: location, liveExtractor: liveExtractor(calls),
-                     (AutomationExecutionSupport.KEEP_IN_SPARK): true])
+                     (AutomationExtractStep.KEEP_IN_SPARK): true])
         } catch (Exception e) {
             errors << e.toString()
         }
@@ -543,7 +544,7 @@ class HotWaxRollingCopyParityTests {
         String loc = out?.fileLocation as String
         File file = loc == null ? null : (loc.startsWith("/") ? new File(loc) : ec.resource.getLocationReference(loc).getFile())
         return [result: [fileLocation: file?.absolutePath, fileName: "oms-returns.json", requestMetadata: out?.requestMetadata],
-                errors: errors, sideKeep: out?.get(AutomationExecutionSupport.SIDE_KEEP)]
+                errors: errors, sideKeep: out?.get(AutomationExtractStep.SIDE_KEEP)]
     }
 
     /**
