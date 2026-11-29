@@ -31,7 +31,7 @@ def sourceConfig = ec.entity.find("darpan.hotwax.HotWaxOmsRestSourceConfig")
         .useCache(false)
         .one()
 
-if (!sourceConfig) {
+if (!sourceConfig || darpan.facade.common.ConnectionBin.isBinned(sourceConfig)) {   // DAR-BE-420: a binned config is not probed
     checks = [OmsExtractSupport.diagnosticsCheck("credential", "Configuration found", "FAIL",
             "The configuration could not be loaded.")]
     return

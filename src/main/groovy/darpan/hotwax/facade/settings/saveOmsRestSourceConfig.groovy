@@ -70,6 +70,8 @@ if (!ec.message.hasError()) {
             .disableAuthz()
             .useCache(false)
             .one() : null
+    // DAR-BE-420: a binned config answers as a missing one; Restore is the only way back.
+    if (darpan.facade.common.ConnectionBin.isBinned(existingConfig)) existingConfig = null
 
     // DAR-BE-005: a member tenant may edit every field of a config shared with it (decision 3).
     // Computed from the ConfigTenantAccess grant table for the row actually on disk, before the

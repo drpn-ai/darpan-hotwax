@@ -91,7 +91,8 @@ class HotWaxOmsRestSourceConfigFacadeSmokeTests {
         assertEquals(true, deleteResult.deleted)
         assertEquals(idOf("GORJANA_DELETE_HOTWAX"), deleteResult.deletedOmsRestSourceConfigId)
         assertTrue(idOf("GORJANA_DELETE_HOTWAX") ==~ /\d+/, "DAR-BE-135: a new config takes a minted id")
-        assertNull(findOne("GORJANA_DELETE_HOTWAX"))
+        assertEquals(true, deleteResult.binned)
+        assertEquals("Y", findOne("GORJANA_DELETE_HOTWAX").isArchived, "DAR-BE-420: binned, not deleted")
 
         ec.message.clearErrors()
         ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, KREWE)
@@ -99,6 +100,55 @@ class HotWaxOmsRestSourceConfigFacadeSmokeTests {
         assertFalse((Boolean) blockedResult.ok)
         assertTrue((blockedResult.errors ?: []).join(" ").contains("read-only"))
         assertNotNull(findOne("KREWE_HOTWAX"))
+    }
+
+    /**
+     * DAR-BE-420: a binned config is gone from the list, save, a second delete and the connection probe; Show archived lists it;
+     * only its owner restores it, and then it is back everywhere.
+     */
+    @Test
+    void aBinnedConfigIsGoneFromEveryViewAndOnlyItsOwnerRestoresIt() {
+        ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, GORJANA)
+        Map<String, Object> created = saveFacade([omsRestSourceConfigId: "GORJANA_BIN_HOTWAX", description: "Bin HotWax",
+                baseUrl: "https://bin.hotwax.io", authType: "NONE", timeZone: "UTC", connectTimeoutSeconds: 30, readTimeoutSeconds: 60,
+                isActive: true])
+        assertTrue((Boolean) created.ok, created.errors?.toString())
+        String id = idOf("GORJANA_BIN_HOTWAX")
+        ec.message.clearErrors()
+        assertTrue((Boolean) deleteFacade("GORJANA_BIN_HOTWAX").ok)
+
+        ec.message.clearErrors()
+        assertEquals(["HotWax OMS REST source config '${id}' was not found.".toString()], deleteFacade("GORJANA_BIN_HOTWAX").errors,
+                "binning again would push its window out")
+        ec.message.clearErrors()
+        assertFalse((listFacade([pageSize: 200]).omsRestSourceConfigs as List<Map>)*.omsRestSourceConfigId.contains(id))
+        assertEquals("Y", ((listFacade([pageSize: 200, includeArchived: true]).omsRestSourceConfigs as List<Map>)
+                .find { it.omsRestSourceConfigId == id } as Map)?.isArchived, "Show archived lists it")
+        ec.message.clearErrors()
+        Map<String, Object> saved = callSave([omsRestSourceConfigId: id, description: "edited", baseUrl: "https://bin.hotwax.io", authType: "NONE",
+                timeZone: "UTC", connectTimeoutSeconds: 30, readTimeoutSeconds: 60, isActive: true])
+        assertFalse((Boolean) saved.ok, "Restore is the only way back")
+        assertEquals("Bin HotWax", findOne("GORJANA_BIN_HOTWAX").description)
+        ec.message.clearErrors()
+        Map probe = (Map) ec.service.sync().name("facade.HotWaxOmsFacadeServices.probe#HotWaxOmsConnection")
+                .parameters([omsRestSourceConfigId: id]).disableAuthz().call()
+        assertEquals(["FAIL"], (probe.checks as List<Map>)*.status, "a binned config is not probed")
+
+        ec.message.clearErrors()
+        ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, KREWE)
+        assertEquals(["HotWax OMS REST source config '${id}' was not found in the bin.".toString()], restoreFacade(id).errors)
+        ec.message.clearErrors()
+        assertEquals(["HotWax OMS REST source config 'NO_SUCH_BIN' was not found in the bin."], restoreFacade("NO_SUCH_BIN").errors)
+
+        ec.message.clearErrors()
+        ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, GORJANA)
+        Map<String, Object> restored = restoreFacade(id)
+        assertTrue((Boolean) restored.ok, restored.errors?.toString())
+        assertEquals(true, restored.restored)
+        assertEquals("N", findOne("GORJANA_BIN_HOTWAX").isArchived)
+        assertNull(findOne("GORJANA_BIN_HOTWAX").archivedDate, "retention can never take a restored config")
+        ec.message.clearErrors()
+        assertTrue((listFacade([pageSize: 200]).omsRestSourceConfigs as List<Map>)*.omsRestSourceConfigId.contains(id))
     }
 
     @Test
@@ -647,6 +697,11 @@ class HotWaxOmsRestSourceConfigFacadeSmokeTests {
             .parameters(parameters)
             .disableAuthz()
             .call()
+    }
+
+    private Map<String, Object> restoreFacade(String configId) {
+        return (Map<String, Object>) ec.service.sync().name("facade.HotWaxOmsFacadeServices.restore#HotWaxOmsRestSourceConfig")
+            .parameters([omsRestSourceConfigId: configId]).disableAuthz().call()
     }
 
     private Map<String, Object> deleteFacade(String configId) {

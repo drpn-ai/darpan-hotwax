@@ -185,7 +185,7 @@ class OmsSharedConfigAccessTests {
         Map<String, Object> ownerResult = deleteFacade(configId)
         assertTrue((Boolean) ownerResult.ok, ownerResult.errors?.toString())
         assertEquals(true, ownerResult.deleted)
-        assertNull(findOne(configId), "once every grant is revoked the owner may delete normally")
+        assertEquals("Y", findOne(configId).isArchived, "once every grant is revoked the owner may delete normally (DAR-BE-420: into the bin)")
     }
 
     /**

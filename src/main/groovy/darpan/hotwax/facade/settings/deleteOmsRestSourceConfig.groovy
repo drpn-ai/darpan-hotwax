@@ -1,15 +1,17 @@
+import darpan.facade.common.ConnectionBin
 import darpan.facade.common.FacadeSupport
 import darpan.facade.common.SharedConfigAccessSupport
 import darpan.facade.common.SharedConfigGrantSupport
 import darpan.facade.common.TenantAccessSupport
 import darpan.hotwax.oms.OmsExtractSupport
-import darpan.reconciliation.automation.SourceEndpointAccessSupport
+import darpan.hotwax.oms.OmsScriptServiceSupport
 
 import static darpan.common.ValueSupport.normalize
 
 String configId = normalize(omsRestSourceConfigId)
 String activeTenantUserGroupId = TenantAccessSupport.currentActiveTenantUserGroupId(ec)
 deleted = false
+binned = false
 
 if (!configId) {
     ec.message.addError("HotWax OMS REST source config ID is required.")
@@ -24,6 +26,8 @@ if (!ec.message.hasError()) {
         .one()
 
     boolean isOwner = config != null && TenantAccessSupport.canAccessTenantRecord(ec, config)
+    // DAR-BE-420: a binned config is gone from view, and binning it again would push its window out.
+    boolean isBinned = ConnectionBin.isBinned(config)
 
     try {
         // Only an owned row is ever forwarded here (or none) — the peer-vs-stranger split below
@@ -36,6 +40,10 @@ if (!ec.message.hasError()) {
         )
     } catch (IllegalArgumentException e) {
         ec.message.addError(e.message)
+    }
+
+    if (!ec.message.hasError() && isOwner && isBinned) {
+        ec.message.addError("HotWax OMS REST source config '${configId}' was not found.")
     }
 
     if (!ec.message.hasError() && !isOwner) {
@@ -51,21 +59,12 @@ if (!ec.message.hasError()) {
             // pre-Task-7 behavior threw a distinguishing "not available in your active tenant"
             // message for the foreign-owned case here, which let any authenticated caller probe
             // arbitrary ids for existence.
-            //
-            // Task 13 invariant: this "not found" path (config == null included) sets
-            // ec.message.hasError(), which gates the SourceConfigEndpointAccess cleanup below the
-            // same as it gates the entity delete — so a config already gone (deleted out-of-band,
-            // bypassing this service) never has its access rows swept here. That is safe today only
-            // because SourceConfigEndpointAccess is new in this plan (no pre-existing orphans can
-            // exist) and both real delete paths route through this script. An out-of-band delete of
-            // the config row (e.g. direct DB deletion) would still orphan its access rows.
             ec.message.addError("HotWax OMS REST source config '${configId}' was not found.")
         }
     }
 
-    // Task 9: even the owner cannot delete a config that still has active grants. configId is
-    // polymorphic with no DB FK, so a delete cascades nothing and every peer tenant's automation
-    // would break at run time with a confusing "not found" instead of failing loudly here. Runs
+    // Task 9: even the owner cannot delete a config that still has active grants: every peer tenant's
+    // automation would break at run time with a confusing "not found" instead of failing loudly here. Runs
     // AFTER the standing check above (isOwner only) so a peer/stranger denial is never displaced
     // by this message.
     if (!ec.message.hasError() && isOwner &&
@@ -77,21 +76,18 @@ if (!ec.message.hasError()) {
 }
 
 if (!ec.message.hasError()) {
-    // SourceConfigEndpointAccess.configId is polymorphic, so nothing cascades. Delete explicitly, or a
-    // later config reusing this id silently inherits this one's disabled endpoints.
-    ec.entity.find(SourceEndpointAccessSupport.ENTITY_NAME)
-            .condition("configTypeEnumId", SharedConfigAccessSupport.CONFIG_TYPE_HOTWAX_OMS)
-            .condition("configId", configId)
-            .deleteAll()
+    // DAR-BE-420 (OC-420): the bin, not a delete. Its kept data, ID index rows and endpoint settings stay for a restore;
+    // retention's CONNECTION_BIN purge removes them with the row after the window. Refused while it feeds an audit; the
+    // automations that read it through a HotWax compare source are paused.
+    pausedAutomationIds = ConnectionBin.binConnection(ec, OmsScriptServiceSupport.CONFIG_ENTITY_NAME, "omsRestSourceConfigId", configId,
+            normalize(config.companyUserGroupId), ConnectionBin.systemsOf(ec, OmsScriptServiceSupport.CONFIG_ENTITY_NAME))
+}
 
-    ec.service.sync()
-        .name("delete#darpan.hotwax.HotWaxOmsRestSourceConfig")
-        .parameters([omsRestSourceConfigId: configId])
-        .disableAuthz()
-        .call()
+if (!ec.message.hasError()) {
     deleted = true
+    binned = true
     deletedOmsRestSourceConfigId = configId
-    ec.message.addMessage("Deleted HotWax OMS REST source config ${configId}.")
+    ec.message.addMessage("Moved HotWax OMS REST source config ${configId} to the bin. Restore it from Show archived.")
 }
 
 Map envelope = FacadeSupport.envelope(ec)

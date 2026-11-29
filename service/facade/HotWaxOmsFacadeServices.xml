@@ -6,6 +6,8 @@
             location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/facade/settings/listOmsRestSourceConfigs.groovy">
         <description>List OMS source configurations available to the active tenant.</description>
         <in-parameters>
+            <parameter name="includeArchived" type="Boolean" default="false"><description>DAR-BE-420: also list the binned
+                configs (Show archived).</description></parameter>
             <parameter name="query"/>
             <parameter name="pageIndex" type="Integer" default-value="0"/>
             <parameter name="pageSize" type="Integer" default-value="20"/>
@@ -41,6 +43,8 @@
                 <parameter name="createdDate"/>
                 <parameter name="lastUpdatedDate"/>
                 <parameter name="isShared" type="Boolean"/>
+                <parameter name="isArchived"/>
+                <parameter name="archivedDate" type="Timestamp"/>
             </parameter>
             <parameter name="pagination" type="Map">
                 <parameter name="pageIndex" type="Integer"/>
@@ -105,7 +109,9 @@
 
     <service verb="delete" noun="HotWaxOmsRestSourceConfig" type="script" allow-remote="true" authenticate="true"
             location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/facade/settings/deleteOmsRestSourceConfig.groovy">
-        <description>Delete one tenant-owned HotWax OMS source configuration.</description>
+        <description>Delete one tenant-owned HotWax OMS source configuration: since DAR-BE-420 it moves to the bin with its
+            kept data (restore#HotWaxOmsRestSourceConfig brings it back; retention's CONNECTION_BIN window purges it). Owner only;
+            never while shared; never while it feeds an audit. The automations that read it are paused.</description>
         <in-parameters>
             <parameter name="omsRestSourceConfigId" required="true"/>
         </in-parameters>
@@ -115,6 +121,23 @@
             <parameter name="errors" type="List"/>
             <parameter name="deleted" type="Boolean"/>
             <parameter name="deletedOmsRestSourceConfigId"/>
+            <parameter name="binned" type="Boolean"/>
+            <parameter name="pausedAutomationIds" type="List"/>
+        </out-parameters>
+    </service>
+
+    <service verb="restore" noun="HotWaxOmsRestSourceConfig" type="script" allow-remote="true" authenticate="true"
+            location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/facade/settings/restoreOmsRestSourceConfig.groovy">
+        <description>DAR-BE-420: bring a binned HotWax OMS source configuration back from the bin, with its kept data and
+            endpoint settings. Owner only. The automations its delete paused stay paused, so a restore never fires a run.</description>
+        <in-parameters>
+            <parameter name="omsRestSourceConfigId" required="true"/>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="ok" type="Boolean"/>
+            <parameter name="messages" type="List"/>
+            <parameter name="errors" type="List"/>
+            <parameter name="restored" type="Boolean"/>
         </out-parameters>
     </service>
 

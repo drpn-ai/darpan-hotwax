@@ -18,11 +18,13 @@ if (!activeTenantUserGroupId) {
 } else {
     // DAR-BE-005: owned rows plus rows shared to this tenant. The bare disableAuthz() this replaces
     // is gone; listAccessibleConfigRows routes through TenantScopedFinder on both halves.
+    // DAR-BE-420: binned configs only under Show archived.
     List configs = SharedConfigAccessSupport.listAccessibleConfigRows(ec,
-            SharedConfigAccessSupport.CONFIG_TYPE_HOTWAX_OMS)
+            SharedConfigAccessSupport.CONFIG_TYPE_HOTWAX_OMS, includeArchived == true)
     rows = configs.collect { cfg ->
         OmsExtractSupport.safeConfigMap(cfg) +
-                [isShared: cfg.companyUserGroupId != activeTenantUserGroupId]
+                [isShared: cfg.companyUserGroupId != activeTenantUserGroupId,
+                 isArchived: normalize(cfg.isArchived) ?: "N", archivedDate: cfg.archivedDate]
     }
 }
 
