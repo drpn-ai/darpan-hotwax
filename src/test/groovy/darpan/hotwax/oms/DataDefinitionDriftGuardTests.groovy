@@ -173,23 +173,40 @@ class DataDefinitionDriftGuardTests {
         return ((List<Map>) new JsonSlurper().parseText(extractOptionsJson)).collect { it.name as String } as Set<String>
     }
 
-    /** A service's in-parameter names, its <implements> interfaces' first (Moqui's merge), from the same file. */
+    /**
+     * A service's in-parameter names, its <implements> interfaces' first (Moqui's merge). An interface named with its location
+     * (reconciliation.SourceConnectorContractServices.define#SourceExtractOutputs, S99-057) is read from that location's file
+     * in darpan or darpan-hotwax, as Moqui resolves it; a bare verb#noun from the same file.
+     */
     static Set<String> serviceInParameters(File file, String verbNoun) {
-        Map<String, Element> services = elements(file, "service").collectEntries { [(it.getAttribute("verb") + "#" + it.getAttribute("noun")): it] }
-        Closure<Set<String>> params
-        params = { String name ->
-            Element s = services.get(name)
-            assertTrue(s != null, "no service ${name} in ${file}")
-            Set<String> out = new LinkedHashSet<String>()
-            def implementsList = s.getElementsByTagName("implements")
-            (0..<implementsList.length).each { out.addAll(params.call(((Element) implementsList.item(it)).getAttribute("service").tokenize(".").last())) }
-            def inParams = s.getElementsByTagName("in-parameters")
-            if (inParams.length > 0) {
-                def children = ((Element) inParams.item(0)).childNodes
-                (0..<children.length).each { def c = children.item(it); if (c instanceof Element && c.tagName == "parameter") out.add(c.getAttribute("name")) }
-            }
-            return out
+        Set<String> out = new LinkedHashSet<String>()
+        Element s = serviceElement(file, verbNoun)
+        def implementsList = s.getElementsByTagName("implements")
+        (0..<implementsList.length).each {
+            String name = ((Element) implementsList.item(it)).getAttribute("service")
+            int hash = name.indexOf("#")
+            int dot = hash > 0 ? name.lastIndexOf(".", hash) : -1
+            out.addAll(dot > 0 ? serviceInParameters(serviceFile(name.substring(0, dot)), name.substring(dot + 1)) : serviceInParameters(file, name))
         }
-        return params.call(verbNoun)
+        def inParams = s.getElementsByTagName("in-parameters")
+        if (inParams.length > 0) {
+            def children = ((Element) inParams.item(0)).childNodes
+            (0..<children.length).each { def c = children.item(it); if (c instanceof Element && c.tagName == "parameter") out.add(c.getAttribute("name")) }
+        }
+        return out
+    }
+
+    private static Element serviceElement(File file, String verbNoun) {
+        Element s = elements(file, "service").find { (it.getAttribute("verb") + "#" + it.getAttribute("noun")) == verbNoun }
+        assertTrue(s != null, "no service ${verbNoun} in ${file}")
+        return s
+    }
+
+    /** The file a service location names (reconciliation.SourceConnectorContractServices), in darpan or darpan-hotwax. */
+    static File serviceFile(String location) {
+        String path = "service/" + location.replace(".", "/") + ".xml"
+        File found = [darpanFile(path), hotwaxFile(path)].find { it.exists() }
+        assertTrue(found != null, "no service file ${path} in darpan or darpan-hotwax")
+        return found
     }
 }

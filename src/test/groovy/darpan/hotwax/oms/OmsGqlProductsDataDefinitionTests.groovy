@@ -185,8 +185,9 @@ class OmsGqlProductsDataDefinitionTests {
         assertEquals(canonical((List) c.records), canonical((List) d.records))
         List<Map> configured = (List<Map>) ((Map) ((Map) c.metadata).filters).configuredExclusions
         configured.each { Map rule ->
-            int seq = rule.sequenceNum as int
-            assertEquals(rule.excludedCount, (d.excludedByRule.get(seq) ?: 0), "excluded by rule ${seq}")
+            // darpan 29b8dda3 (S99-062): the runner's result carries one rejection tally, keyed by the rule's sequenceNum as text
+            String seq = String.valueOf(rule.sequenceNum)
+            assertEquals(rule.excludedCount, (d.rejections.excludedCounts().get(seq) ?: 0), "excluded by rule ${seq}")
         }
         assertTrue(configured.sum { it.excludedCount } >= 3, configured.toString())
     }
