@@ -126,6 +126,23 @@ class OmsReturnsGqlLookupTests {
         assertEquals(0, gqlRequests.size())
     }
 
+    /**
+     * OC248 (S99-031): OMS matches ids case-insensitively (its unique keys are too), so it answers "M246772" for the
+     * "m246772" a CASE_FOLD compare asked about. That row IS the one asked for: it is found under the asked id, not
+     * mistaken for an ignored filter.
+     */
+    @Test
+    void anAnswerInTheOmsOwnCaseIsFoundUnderTheAskedId() {
+        gqlAnswers({ List<String> ids -> throw new AssertionError("identifications must not be asked") }, false,
+                { String field, List<String> ids -> field == "returnId" ? ids.collect { [returnId: it.toUpperCase(), externalId: null] } : [] })
+
+        Map result = OmsReturnsSourceSupport.lookupReturnsByExternalId(CONFIG, ["m246772"])
+
+        assertEquals(["m246772"], result.foundIds)
+        assertEquals([], result.unresolvedIds)
+        assertEquals([], result.errors)
+    }
+
     @Test
     void aReturnsFilterTheServerIgnoredLeavesTheChunkUnresolved() {
         gqlAnswers({ List<String> ids -> [] }, false,

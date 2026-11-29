@@ -459,8 +459,9 @@ class OmsGqlReturnsPageSource {
         String field = key.tokenize(' ').last()
         List<Map> carried = nodes.findAll { it.containsKey(field) }
         if (!carried) return
-        Set<String> wanted = asked.collect { it as String } as Set<String>
-        if (!carried.any { wanted.contains(it.get(field)?.toString()) }) {
+        // OC248: OMS matches ids case-insensitively (as its unique keys do), so an answer in its own case honours the filter.
+        Set<String> wanted = asked.collect { (it as String)?.toLowerCase(Locale.ROOT) } as Set<String>
+        if (!carried.any { wanted.contains(it.get(field)?.toString()?.toLowerCase(Locale.ROOT)) }) {
             throw new OmsGqlException("FILTER_IGNORED", "${root} by ${field} did not honour its id filter: no row names an asked id".toString())
         }
     }

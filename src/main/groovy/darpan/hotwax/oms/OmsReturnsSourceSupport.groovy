@@ -237,7 +237,11 @@ class OmsReturnsSourceSupport {
             try {
                 List<Map> nodes = OmsGqlReturnsPageSource.fetchByIds(client, OmsGqlQueries.returnIdsDocument(), "returns", field, chunk,
                         chunk.size(), OmsGqlQueries.RETURN_LOOKUP_PAGE_SIZE, OmsGqlQueries.RETURN_LOOKUP_RESERVATION, [lookupCalls: 0])
-                Set<String> echoed = nodes.collect { normalize(it.get(field)) }.findAll { it && chunk.contains(it) } as Set<String>
+                // OC248: OMS matches ids case-insensitively (as its unique keys do), so an answer in its own case is the
+                // row asked for; it is recorded under the asked id, which is how the caller spelled it.
+                Map<String, String> askedByFolded = chunk.collectEntries { [(it.toLowerCase(Locale.ROOT)): it] }
+                Set<String> echoed = nodes.collect { String v = normalize(it.get(field)); v ? (chunk.contains(v) ? v : askedByFolded.get(v.toLowerCase(Locale.ROOT))) : null }
+                        .findAll { it } as Set<String>
                 if (nodes && !echoed) throw new OmsGqlException("FILTER_IGNORED", "returns ${field} filter answered rows for none of the ids asked")
                 found.addAll(echoed)
             } catch (Exception e) {
