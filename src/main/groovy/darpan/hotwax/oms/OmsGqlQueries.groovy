@@ -60,7 +60,7 @@ class OmsGqlQueries {
      * read by order id (itemQuantity, orderItems), and from a nested list (NESTED_FULL_FLAGS).
      */
     static final Set<String> DERIVED_FIELDS = (["hasPaymentPreference", "paymentMethodTypeIds", "paymentPreferenceSlotsFull",
-            "isCompleted", "paymentRefNums", ITEM_QUANTITY_FIELD, ORDER_ITEMS_FIELD] + NESTED_FULL_FLAGS.values()) as Set
+            "isCompleted", "isCancelled", "paymentRefNums", ITEM_QUANTITY_FIELD, ORDER_ITEMS_FIELD] + NESTED_FULL_FLAGS.values()) as Set
     /**
      * DAR-BE-251: the order's units, the sum of its item rows' quantities (HotWax keeps one row per unit where Shopify has
      * one line of several: #42424EU, 1 line of 8, 8 rows). Equal to Shopify subtotalLineItemsQuantity on 590 of 590 RAILS

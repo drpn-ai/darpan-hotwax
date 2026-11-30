@@ -100,6 +100,8 @@ class OmsGqlOrderGrainAssembler {
                     .findAll { it }.unique().sort().join(","))
             // DAR-BE-125 (R20): compared against Shopify isFulfilled.
             order.put("isCompleted", order.get("statusId") == "ORDER_COMPLETED" ? "Y" : "N")
+            // DAR-BE-434 (RAILS R13): compared against Shopify isCancelled ("isCancelled requires isCancelled").
+            order.put("isCancelled", order.get("statusId") == "ORDER_CANCELLED" ? "Y" : "N")
 
             if (order.containsKey("shipGroups")) order.put("shipGroups", edgeNodes(order.get("shipGroups")))
             // S99-025 (OC224): a list holding its first: N rows may be cut short; an empty or unread one claims nothing.

@@ -1562,6 +1562,16 @@
      }
     },
     {
+     "set": "isCancelled",
+     "value": {
+      "map": {
+       "ORDER_CANCELLED": "Y"
+      },
+      "from": "statusId",
+      "default": "N"
+     }
+    },
+    {
      "set": "paymentCount",
      "value": {
       "fn": "size",
@@ -1889,6 +1899,7 @@
     "paymentMethodTypeIds",
     "paymentPreferenceSlotsFull",
     "isCompleted",
+    "isCancelled",
     "paymentRefNums",
     "itemQuantity",
     "orderItems",
@@ -1916,7 +1927,8 @@
    "grandTotal",
    "hasPaymentPreference",
    "paymentPreferenceSlotsFull",
-   "isCompleted"
+   "isCompleted",
+   "isCancelled"
   ],
   "optionalFields": [
    "statusFlowId",

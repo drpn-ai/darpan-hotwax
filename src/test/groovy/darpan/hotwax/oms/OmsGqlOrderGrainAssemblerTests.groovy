@@ -51,6 +51,17 @@ class OmsGqlOrderGrainAssemblerTests {
     }
 
     @Test
+    void onlyACancelledOrderReadsCancelled() {
+        // DAR-BE-434 (RAILS R13): compared against Shopify isCancelled ("isCancelled requires isCancelled").
+        Map cancelled = OmsGqlOrderGrainAssembler.assemble([order("M1") + [statusId: "ORDER_CANCELLED"]], [])[0]
+        Map completed = OmsGqlOrderGrainAssembler.assemble([order("M2")], [])[0]
+        Map approved = OmsGqlOrderGrainAssembler.assemble([order("M3") + [statusId: "ORDER_APPROVED"]], [])[0]
+        assertEquals("Y", cancelled.isCancelled)
+        assertEquals("N", completed.isCancelled)
+        assertEquals("N", approved.isCancelled)
+    }
+
+    @Test
     void aCancelledOppStillCountsAsPresentInV1() {
         // Spec D4: "missing" means zero rows; a cancelled OPP is a different finding, sized by P0.
         Map o = OmsGqlOrderGrainAssembler.assemble([order("M1", [opp("CREDIT_CARD", "PAYMENT_CANCELLED")])], [])[0]

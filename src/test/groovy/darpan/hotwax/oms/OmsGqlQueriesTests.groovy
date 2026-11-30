@@ -173,6 +173,9 @@ class OmsGqlQueriesTests {
         assertTrue((plan.document as String).contains("manualRefNum"), plan.document as String)
 
         assertTrue(OmsGqlQueries.sharedOrdersCover(OmsGqlQueries.withReadFields(null, ["isCompleted", "hasPaymentPreference"])))
+        // DAR-BE-434: derived from statusId like isCompleted, so a rule on it stays on the shared read.
+        assertTrue(OmsGqlQueries.withReadFields(null, ["isCancelled"])?.contains("isCancelled"))
+        assertTrue(OmsGqlQueries.sharedOrdersCover(OmsGqlQueries.withReadFields(null, ["isCancelled", "isCompleted"])))
         assertNull(OmsGqlQueries.withReadFields(null, ["isFulfilled"]))
         assertEquals(["productStoreId", "paymentRefNums"] as Set,
                 OmsGqlQueries.withReadFields(["productStoreId"] as Set, ["paymentRefNums", "\$.records[*].nope", "nope"]))
