@@ -86,6 +86,9 @@ class OmsGqlReturnsPageSource {
                       writeEveryClass: !keys, writeClass: !byReplacement,
                       // DAR-BE-192: the credit HotWax gives each return (returnCredit), only when a run asks for it.
                       withReturnCredit: ctx.withReturnCredit == true || byReplacement,
+                      // DAR-BE-445: and its total from its adjustments (returnGrandTotal) and the gift-card part of its credit
+                      // (returnGiftCardRefund), for the memo check. The brain's replacement lookup needs only the credit.
+                      withReturnTotal: ctx.withReturnCredit == true,
                       pageConsumer: { List<Map> records -> synchronized (pagination) { consumer.call(records) } }]
         Closure<String> scoped = { String filter -> onlyCancelled ? "statusId:RETURN_CANCELLED ${filter}".toString() : filter }
         try {
@@ -145,8 +148,9 @@ class OmsGqlReturnsPageSource {
         Map pagination = (Map) shared.pagination
         Map serverCounts = (Map) shared.serverCounts
         boolean keepNoShopifyRef = shared.keepNoShopifyRef == true
-        // DAR-BE-192: a read with credits builds different records, so it never shares a read without them.
-        String key = "returns|${client.readScope}|${slices.first()[0]}|${slices.last()[1]}${shared.withReturnCredit ? '|credit' : ''}".toString()
+        // DAR-BE-192 / DAR-BE-445: a read with credits or totals builds different records, so it never shares a read without them.
+        String key = ("returns|${client.readScope}|${slices.first()[0]}|${slices.last()[1]}${shared.withReturnCredit ? '|credit' : ''}" +
+                "${shared.withReturnTotal ? '|total' : ''}").toString()
         List<Map> batch = []
         // DAR-BE-129: followed, so the returns reach the extract's consumer (and the run's progress) as they are read.
         Map read = OmsGqlSharedRead.follow(key, { Closure emit ->
@@ -226,7 +230,7 @@ class OmsGqlReturnsPageSource {
         }
         OmsGqlOrderPageSource.pageSlice(client, shared, OmsGqlQueries.returnsDocument(), OmsGqlQueries.RETURNS_RESERVATION, "returns",
                 filter, RETURNS_BATCH, keep) { List<Map> batch ->
-            List<Map> built = buildPage(client, batch, pagination, shared.withReturnCredit == true)
+            List<Map> built = buildPage(client, batch, pagination, shared.withReturnCredit == true, shared.withReturnTotal == true)
             if (sink != null) built.eachWithIndex { Map r, int i -> sink.call(r + [(SHARED_VERDICT): batch[i].get(SHARED_VERDICT)]) }
             else {
                 if (writeClass) built.eachWithIndex { Map r, int i -> r.put(RETURN_CLASS_FIELD, batch[i].get(SHARED_VERDICT)) }
@@ -236,7 +240,8 @@ class OmsGqlReturnsPageSource {
     }
 
     /** All lookups for one page, then the records. Throws on any lookup failure — the page is never half-built. */
-    private static List<Map> buildPage(OmsGqlClient client, List<Map> kept, Map pagination, boolean withReturnCredit = false) {
+    private static List<Map> buildPage(OmsGqlClient client, List<Map> kept, Map pagination, boolean withReturnCredit = false,
+                                       boolean withReturnTotal = false) {
         List<String> returnIds = kept.collect { it.returnId as String }
         List<Map> items = fetchByIds(client, OmsGqlQueries.returnItemsDocument(), "returnItems", "returnId", returnIds,
                 OmsGqlQueries.RETURN_ITEMS_ID_CHUNK, OmsGqlQueries.RETURN_ITEMS_PAGE_SIZE, OmsGqlQueries.RETURN_ITEMS_RESERVATION, pagination)
@@ -281,7 +286,14 @@ class OmsGqlReturnsPageSource {
                        orderGrandTotals: orderGrandTotals, exchangeChains: exchangeChains(client, items, pagination),
                        orderItemExternalIds: orderItemExternalIds, productNames: productNames,
                        productNetsuiteIds: productNetsuiteIds]
-        if (withReturnCredit) lookups.returnCredits = returnCredits(client, returnIds, pagination)
+        if (withReturnCredit) {
+            List<Map> credited = returnCreditNodes(client, returnIds, pagination)
+            lookups.returnCredits = credited.collectEntries { Map n -> [(n.returnId as String): OmsGqlReturnAssembler.creditOf((List<Map>) n.responses)] }
+            // DAR-BE-445: the gift-card part of the same credit, from the same read.
+            if (withReturnTotal) lookups.returnGiftCardRefunds = credited.collectEntries { Map n ->
+                [(n.returnId as String): OmsGqlReturnAssembler.creditOf((List<Map>) n.responses, OmsGqlReturnAssembler.GIFT_CARD)] }
+        }
+        if (withReturnTotal) lookups.returnAdjustmentTotals = returnAdjustmentTotals(client, returnIds, pagination)
         return kept.collect { Map n -> OmsGqlReturnAssembler.build(n, itemsByReturn[n.returnId as String] ?: [], lookups) }
     }
 
@@ -393,12 +405,20 @@ class OmsGqlReturnsPageSource {
         return [base, base.replaceFirst(/^(WTY|EXC)-/, "")].unique().findAll { it ==~ ORDER_NAME && it != name }
     }
 
-    /** DAR-BE-192: returnId -> the credit HotWax gives the return (OmsGqlReturnAssembler.creditOf its responses). */
-    private static Map<String, BigDecimal> returnCredits(OmsGqlClient client, List<String> returnIds, Map pagination) {
-        if (!returnIds) return [:]
+    /** DAR-BE-192: each return with the payments its responses refund (OmsGqlReturnAssembler.creditOf reads them). */
+    private static List<Map> returnCreditNodes(OmsGqlClient client, List<String> returnIds, Map pagination) {
+        if (!returnIds) return []
         return fetchByIds(client, OmsGqlQueries.returnCreditsDocument(), "returns", "returnId", returnIds,
                 OmsGqlQueries.RETURN_CREDITS_CHUNK, OmsGqlQueries.RETURN_CREDITS_CHUNK, OmsGqlQueries.RETURN_CREDITS_RESERVATION, pagination)
-                .collectEntries { Map n -> [(n.returnId as String): OmsGqlReturnAssembler.creditOf((List<Map>) n.responses)] }
+    }
+
+    /** DAR-BE-445: returnId -> what its adjustments add to its items (OmsGqlReturnAssembler.adjustmentTotalOf), every page read. */
+    private static Map<String, BigDecimal> returnAdjustmentTotals(OmsGqlClient client, List<String> returnIds, Map pagination) {
+        if (!returnIds) return [:]
+        return fetchByIds(client, OmsGqlQueries.returnAdjustmentsDocument(), "returnAdjustments", "returnId", returnIds,
+                OmsGqlQueries.RETURN_ADJUSTMENTS_ID_CHUNK, OmsGqlQueries.RETURN_ADJUSTMENTS_PAGE_SIZE, OmsGqlQueries.RETURN_ADJUSTMENTS_RESERVATION, pagination)
+                .groupBy { it.returnId as String }
+                .collectEntries { String id, List<Map> rows -> [(id): OmsGqlReturnAssembler.adjustmentTotalOf(rows)] }
     }
 
     /** DAR-BE-129: product id -> internalName (the SKU), cached per read scope. Shared with the order-items read. */

@@ -75,7 +75,9 @@ class OmsGqlReturnsPageSourceTests {
                                                                  [orderIdentificationTypeId: "NETSUITE_ORDER_ID", idValue: "81049165"]]]]) },
                 orderItems : { Map v -> conn([[orderId: "GR1", orderItemSeqId: "00101", externalId: "16501091238019"]]) },
                 products   : { Map v -> conn([[productId: "P1", internalName: "219-001-G"]]) },
-                goodIdentifications: { Map v -> conn([[productId: "P1", goodIdentificationTypeId: "NETSUITE_PRODUCT_ID", idValue: "30345", thruDate: null]]) }]
+                goodIdentifications: { Map v -> conn([[productId: "P1", goodIdentificationTypeId: "NETSUITE_PRODUCT_ID", idValue: "30345", thruDate: null]]) },
+                // DAR-BE-445: a return with no adjustments (11 of 616 probed gorjana returns had none).
+                returnAdjustments  : { Map v -> conn([]) }]
     }
 
     /** S99-026: a lookup answer whose rows name none of the asked ids means the OMS ignored the filter: it fails, never "missing". */
@@ -331,6 +333,7 @@ class OmsGqlReturnsPageSourceTests {
                 pageConsumer: { List<Map> records -> pages.add(records) }])
         assertEquals([], result.errors)
         assertEquals(new BigDecimal("60.37"), (pages.flatten() as List<Map>)[0].returnCredit)
+        assertEquals(new BigDecimal("65"), (pages.flatten() as List<Map>)[0].returnGrandTotal, "DAR-BE-445: no adjustments, the items")
         assertEquals(1, requests.count { (it.query as String).contains("OmsReturnCredits") })
         assertEquals("returnId:M0001", requests.find { (it.query as String).contains("OmsReturnCredits") }.variables.q)
 
@@ -339,6 +342,44 @@ class OmsGqlReturnsPageSourceTests {
         assertEquals([], without.errors)
         assertFalse((pages.flatten() as List<Map>)[0].containsKey("returnCredit"))
         assertEquals(0, requests.count { (it.query as String).contains("OmsReturnCredits") })
+    }
+
+    /**
+     * DAR-BE-445: a run that asks for credits (R9) also reads each kept return's adjustments, through their own root and cursor
+     * (a return can carry more than a page: 5 of 616 probed gorjana returns had 20), and writes returnGrandTotal = items +
+     * adjustments, the Shopify refund-discrepancy line left out. A run without credits asks nothing.
+     */
+    @Test
+    void withReturnCreditTheRecordCarriesTheReturnTotalFromEveryAdjustmentPage() {
+        Map<String, Closure> h = lookupsAnswering() + [
+                returns: { Map v ->
+                    if ((v.q as String).startsWith("returnId:")) return conn([[returnId: "M0001", responses: [
+                            [orderPaymentPreferenceId: "OPP1", paymentPreference: [paymentMethodTypeId: "EXT_SHOP_PAYMENTS", statusId: "PAYMENT_REFUNDED", maxAmount: 50]],
+                            [orderPaymentPreferenceId: "OPP2", paymentPreference: [paymentMethodTypeId: "EXT_SHOP_GFT_CARD", statusId: "PAYMENT_REFUNDED", maxAmount: 19.5]]]]])
+                    return conn([ret("M0001")]) },
+                returnAdjustments: { Map v ->
+                    assert v.q == "returnId:M0001"
+                    if (!v.after) return conn([[returnId: "M0001", returnAdjustmentTypeId: "RET_EXT_PRM_ADJ", amount: -10],
+                                               [returnId: "M0001", returnAdjustmentTypeId: "SHPFI_REFUND_DISCREP", amount: -59.5]], "c1")
+                    return conn([[returnId: "M0001", returnAdjustmentTypeId: "RET_SALES_TAX_ADJ", amount: 4.5]]) }]
+        List<List<Map>> pages = []
+        Map result = OmsGqlReturnsPageSource.fetchAll(client(h), [fromMillis: FROM, thruMillis: THRU, config: CONFIG, withReturnCredit: true,
+                pageConsumer: { List<Map> records -> pages.add(records) }])
+        assertEquals([], result.errors)
+        Map r = (pages.flatten() as List<Map>)[0]
+        assertEquals(0, new BigDecimal("59.50").compareTo(r.returnGrandTotal as BigDecimal), "65 - 10 + 4.50, not the discrepancy: ${r.returnGrandTotal}")
+        assertEquals(new BigDecimal("69.5"), r.returnCredit)
+        assertEquals(new BigDecimal("19.5"), r.returnGiftCardRefund, "the gift-card part of the credit, from the same read")
+        assertEquals(1, requests.count { (it.query as String).contains("OmsReturnCredits") }, "no second credits query")
+        assertTrue(requests.find { (it.query as String).contains("OmsReturnCredits") }.query.contains("paymentMethodTypeId"))
+        assertEquals(2, requests.count { it.root == "returnAdjustments" }, "both adjustment pages read")
+
+        requests.clear(); pages.clear()
+        Map without = run(client(lookupsAnswering() + [returns: { Map v -> conn([ret("M0001")]) }]), pages)
+        assertEquals([], without.errors)
+        assertFalse((pages.flatten() as List<Map>)[0].containsKey("returnGrandTotal"))
+        assertFalse((pages.flatten() as List<Map>)[0].containsKey("returnGiftCardRefund"))
+        assertEquals(0, requests.count { it.root == "returnAdjustments" })
     }
 
     /**
@@ -384,6 +425,9 @@ class OmsGqlReturnsPageSourceTests {
         assertEquals([["R1", "M2"], ["R8", "W1"]], records.collect { [it.returnId, it.replacementOrderId] })
         assertTrue(records.every { !it.containsKey("omsReturnClass") }, "DAR-BE-318: the brain's replacement lookup writes no class")
         assertEquals([60, 60], records*.returnCredit.collect { it as int })
+        // DAR-BE-445: the brain needs the credit, never the return total, so its lookup reads no adjustments.
+        assertEquals(0, requests.count { it.root == "returnAdjustments" })
+        assertTrue(records.every { !it.containsKey("returnGrandTotal") && !it.containsKey("returnGiftCardRefund") })
         assertEquals(["EXC-#GOR7", "#GOR7"], OmsGqlReturnsPageSource.originalNames("EXC-#GOR7-2"))
         assertEquals(["WTY-#GOR196813520-1", "#GOR196813520-1"], OmsGqlReturnsPageSource.originalNames("WTY-#GOR196813520-1-1"))
         assertEquals([], OmsGqlReturnsPageSource.originalNames("#GOR195459209"))

@@ -144,6 +144,16 @@ class OmsGqlReturnAssembler {
         if (lookups?.containsKey("returnCredits")) {
             record.returnCredit = number(((Map) lookups.returnCredits).get(node.returnId as String) ?: BigDecimal.ZERO)
         }
+        // DAR-BE-445: the return's total, items plus adjustments (adjustmentTotalOf), which its credit memo carries (Aditi
+        // 2026-12-02: "the return total is correct in OMS"); an exchange's credit is not it. Only when adjustments were read.
+        if (lookups?.containsKey("returnAdjustmentTotals")) {
+            BigDecimal adjustments = (BigDecimal) ((Map) lookups.returnAdjustmentTotals).get(node.returnId as String) ?: BigDecimal.ZERO
+            record.returnGrandTotal = number(total + adjustments)
+        }
+        // DAR-BE-445: the part of the credit paid back to a Shopify gift card, which a memo can net out (0 when none).
+        if (lookups?.containsKey("returnGiftCardRefunds")) {
+            record.returnGiftCardRefund = number(((Map) lookups.returnGiftCardRefunds).get(node.returnId as String) ?: BigDecimal.ZERO)
+        }
         record.currencyUomId = node.currencyUomId
         record.returnChannelEnumId = node.returnChannelEnumId
         // DAR-BE-094 R8: who the return is from (DISCONTINUED on gorjana's discontinued-stock returns). Filterable only,
@@ -158,15 +168,33 @@ class OmsGqlReturnAssembler {
      * once however many responses name it (gorjana M246344: two responses, one 60.00 credit), summed. A response that
      * points at the replacement's SETTLED credit (M249948) is the same credit spent, not more of it.
      */
-    static BigDecimal creditOf(List<Map> responses) {
+    static BigDecimal creditOf(List<Map> responses, String paymentMethodTypeId = null) {
         Map<String, BigDecimal> byPayment = [:]
         (responses ?: []).findAll { it != null }.eachWithIndex { Map r, int i ->
             Map p = (Map) r.paymentPreference
             if (p?.statusId != "PAYMENT_REFUNDED") return
+            // DAR-BE-445: the part paid back by one method (GIFT_CARD); each payment still once.
+            if (paymentMethodTypeId != null && p.paymentMethodTypeId != paymentMethodTypeId) return
             String id = normalize(r.orderPaymentPreferenceId) ?: "#${i}".toString()
             byPayment.putIfAbsent(id, decimal(p.maxAmount))
         }
         return byPayment.values().inject(BigDecimal.ZERO) { BigDecimal a, BigDecimal b -> a + b }
+    }
+
+    /** DAR-BE-445: HotWax's line squaring a return with what Shopify refunded; not part of what the return is worth. */
+    static final String REFUND_DISCREPANCY = "SHPFI_REFUND_DISCREP"
+
+    /** DAR-BE-445: a Shopify gift card, the payment method of a refund paid back to one (returnGiftCardRefund). */
+    static final String GIFT_CARD = "EXT_SHOP_GFT_CARD"
+
+    /**
+     * DAR-BE-445. What a return's adjustments add to its items: promotion, tax and shipping, summed; the Shopify
+     * refund-discrepancy line left out (gorjana store-credit returns: it zeroes the return while its memo is items + tax,
+     * M274407 -65.03). Gorjana M278161: -55.00 promotion + 15.67 tax = -39.33, so 220.00 of items is a 180.67 return.
+     */
+    static BigDecimal adjustmentTotalOf(List<Map> adjustments) {
+        return (adjustments ?: []).findAll { it != null && it.returnAdjustmentTypeId != REFUND_DISCREPANCY }
+                .inject(BigDecimal.ZERO) { BigDecimal sum, Map a -> sum + decimal(a.amount) }
     }
 
     /** A response's number to add or multiply, its scale kept; blank, NaN or one BoundedDecimal cannot bound adds nothing (OC242). */

@@ -370,7 +370,7 @@ class OmsGqlQueries {
     static String returnCreditsDocument() {
         return '''query OmsReturnCredits($q: String, $first: Int, $after: String) {
   returns(query: $q, first: $first, after: $after) {
-    edges { node { returnId responses(first: 6) { orderPaymentPreferenceId paymentPreference { statusId maxAmount } } } }
+    edges { node { returnId responses(first: 6) { orderPaymentPreferenceId paymentPreference { paymentMethodTypeId statusId maxAmount } } } }
     pageInfo { hasNextPage endCursor }
   }
 }'''
@@ -379,6 +379,25 @@ class OmsGqlQueries {
     // Nested paymentPreference under six responses: kept to 20 returns a page; COST_EXCEEDED halves the page anyway.
     static final int RETURN_CREDITS_CHUNK = 20
     static final int RETURN_CREDITS_RESERVATION = 600
+
+    /**
+     * DAR-BE-445 (Aditi 2026-12-02: "the return total is correct in OMS"): a return's adjustments (promotion, tax, shipping,
+     * the Shopify refund discrepancy), so the read can give the return's total. Their own root and cursor, as items have:
+     * nested under a return a fixed first would cut a large return's tax lines.
+     */
+    static String returnAdjustmentsDocument() {
+        return '''query OmsReturnAdjustments($q: String, $first: Int, $after: String) {
+  returnAdjustments(query: $q, first: $first, after: $after) {
+    edges { node { returnId returnAdjustmentTypeId amount } }
+    pageInfo { hasNextPage endCursor }
+  }
+}'''
+    }
+
+    // ~4.5 adjustments a return on gorjana (616 probed, at most 20): 100 returns a query, 250 rows a page.
+    static final int RETURN_ADJUSTMENTS_ID_CHUNK = 100
+    static final int RETURN_ADJUSTMENTS_PAGE_SIZE = 250
+    static final int RETURN_ADJUSTMENTS_RESERVATION = 800 // ~10 + 250 x 3
 
     static String returnItemsDocument() {
         return '''query OmsReturnItems($q: String, $first: Int, $after: String) {

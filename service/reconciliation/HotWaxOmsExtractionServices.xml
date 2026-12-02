@@ -242,7 +242,10 @@
             <parameter name="withReturnCredit" type="Boolean" default="false">
                 <description>DAR-BE-192. Also read the payments each return's responses refund and write the credit HotWax gives
                     the return as returnCredit (each refunded payment once, summed; 0 when none), for a check that its
-                    NetSuite credit memo carries it. One more lookup a page, so off unless a run side sets it.</description>
+                    NetSuite credit memo carries it. DAR-BE-445: and the return's adjustments, written as returnGrandTotal (items
+                    plus every adjustment except the Shopify refund discrepancy), the amount that memo carries, and the part of
+                    the credit paid back to a Shopify gift card as returnGiftCardRefund. Two more lookups a page, so off unless a
+                    run side sets it.</description>
             </parameter>
             <parameter name="onlyCancelledReturns" type="Boolean" default="false">
                 <description>DAR-BE-094 R16. Read ONLY the returns the OMS cancelled (asked of the OMS by status), with or

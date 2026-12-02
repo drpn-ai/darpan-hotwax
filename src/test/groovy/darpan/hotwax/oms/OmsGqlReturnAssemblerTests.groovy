@@ -138,6 +138,67 @@ class OmsGqlReturnAssemblerTests {
                 lookups() + [returnCredits: [M247650: new BigDecimal("60.370")]]).returnCredit)
     }
 
+    /**
+     * DAR-BE-445 (Aditi 2026-12-02 on F-129549: "the return total is correct in OMS"): a return's total is its items plus every
+     * adjustment (promotion, tax, shipping) except the Shopify refund-discrepancy line. Gorjana M278161: 220.00 - 55.00 promotion
+     * + 15.67 tax = 180.67, its credit memo, while its exchange credit is 235.67. M274407: a store-credit return whose
+     * discrepancy line zeroes it, while its memo is items + tax.
+     */
+    @Test
+    void aReturnsTotalIsItsItemsAndAdjustmentsLeavingOutTheRefundDiscrepancy() {
+        Closure same = { String expected, BigDecimal actual -> assertEquals(0, new BigDecimal(expected).compareTo(actual), "${expected} vs ${actual}") }
+        List<Map> m278161 = [adj("RET_EXT_PRM_ADJ", -55), adj("RET_SALES_TAX_ADJ", 9.9), adj("RET_SALES_TAX_ADJ", "0.41"),
+                             adj("RET_SALES_TAX_ADJ", 3.71), adj("RET_SALES_TAX_ADJ", 1.65)]
+        same("-39.33", OmsGqlReturnAssembler.adjustmentTotalOf(m278161))
+        same("5.03", OmsGqlReturnAssembler.adjustmentTotalOf([adj("SHPFI_REFUND_DISCREP", "-65.03"), adj("RET_SALES_TAX_ADJ", "5.03")]))
+        same("20.39", OmsGqlReturnAssembler.adjustmentTotalOf([adj("RET_SHIPPING_ADJ", "19.24"), adj("RET_SALES_TAX_ADJ", "1.15")]))
+        same("0", OmsGqlReturnAssembler.adjustmentTotalOf([adj("RET_SALES_TAX_ADJ", null), adj("RET_SALES_TAX_ADJ", "")]))
+        same("0", OmsGqlReturnAssembler.adjustmentTotalOf(null))
+
+        Map built = OmsGqlReturnAssembler.build(node(returnId: "M278161"), [item(returnId: "M278161", returnPrice: 220)],
+                lookups() + [returnAdjustmentTotals: [M278161: new BigDecimal("-39.33")]])
+        assertEquals(new BigDecimal("180.67"), built.returnGrandTotal)
+        assertEquals(220, built.returnTotal as int, "returnTotal stays the items alone")
+    }
+
+    /** DAR-BE-445: returnGrandTotal is written only when adjustments were read; a return with none read is its items. */
+    @Test
+    void aReturnCarriesItsGrandTotalOnlyWhenAdjustmentsWereRead() {
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups()).containsKey("returnGrandTotal"))
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnCredits: [:]]).containsKey("returnGrandTotal"))
+        assertEquals(new BigDecimal("140"), OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnAdjustmentTotals: [:]]).returnGrandTotal)
+    }
+
+    /**
+     * DAR-BE-445: the part of the credit refunded to a Shopify gift card, which gorjana's NetSuite memos net out with a
+     * redemption line (105 open R9 findings, 0 of 321 passing returns). M272934: 942.83 to gift cards over four payments, 450
+     * store credit and 248.89 card; its memo is 698.89. Each payment once, refunded only, as the credit counts them.
+     */
+    @Test
+    void theGiftCardRefundIsTheCreditPaidBackToGiftCards() {
+        Closure resp = { String id, String method, String status, Object amount ->
+            [orderPaymentPreferenceId: id, paymentPreference: [paymentMethodTypeId: method, statusId: status, maxAmount: amount]] }
+        Closure same = { String expected, BigDecimal actual -> assertEquals(0, new BigDecimal(expected).compareTo(actual), "${expected} vs ${actual}") }
+        String gc = OmsGqlReturnAssembler.GIFT_CARD
+        List<Map> m272934 = [resp("P1", gc, "PAYMENT_REFUNDED", "482.16"), resp("P2", gc, "PAYMENT_REFUNDED", "160.67"),
+                             resp("P3", gc, "PAYMENT_REFUNDED", "200.00"), resp("P4", gc, "PAYMENT_REFUNDED", "100.00"),
+                             resp("P5", "SHOP_STORE_CREDIT", "PAYMENT_REFUNDED", "450"), resp("P6", "EXT_SHOP_PAYMENTS", "PAYMENT_REFUNDED", "248.89"),
+                             resp("P1", gc, "PAYMENT_REFUNDED", "482.16"), resp("P9", gc, "PAYMENT_SETTLED", "75")]
+        same("942.83", OmsGqlReturnAssembler.creditOf(m272934, gc))
+        same("1641.72", OmsGqlReturnAssembler.creditOf(m272934))
+        same("0", OmsGqlReturnAssembler.creditOf([resp("P6", "EXT_SHOP_PAYMENTS", "PAYMENT_REFUNDED", "60")], gc))
+        same("0", OmsGqlReturnAssembler.creditOf(null, gc))
+
+        Map lk = lookups() + [returnGiftCardRefunds: [M247650: new BigDecimal("942.83")]]
+        assertEquals(new BigDecimal("942.83"), OmsGqlReturnAssembler.build(node(), [item()], lk).returnGiftCardRefund)
+        assertEquals(0, OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnGiftCardRefunds: [:]]).returnGiftCardRefund as int)
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnCredits: [:]]).containsKey("returnGiftCardRefund"))
+    }
+
+    private static Map adj(String type, Object amount) {
+        return [returnId: "M278161", returnAdjustmentTypeId: type, amount: amount]
+    }
+
     /** DAR-UI-080 (gorjana M263376 -> 6URJ7WK3): a warranty return carries its AfterShip warranty id; others have no key. */
     @Test
     void aWarrantyReturnCarriesItsWarrantyId() {
