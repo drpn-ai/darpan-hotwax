@@ -388,7 +388,7 @@ class OmsGqlQueries {
     static String returnAdjustmentsDocument() {
         return '''query OmsReturnAdjustments($q: String, $first: Int, $after: String) {
   returnAdjustments(query: $q, first: $first, after: $after) {
-    edges { node { returnId returnAdjustmentTypeId amount } }
+    edges { node { returnId returnItemSeqId returnAdjustmentTypeId amount } }
     pageInfo { hasNextPage endCursor }
   }
 }'''
@@ -398,7 +398,7 @@ class OmsGqlQueries {
     // (moqui-gql refuses more: 250 failed R9's UAT play, FIRST_TOO_LARGE).
     static final int RETURN_ADJUSTMENTS_ID_CHUNK = 100
     static final int RETURN_ADJUSTMENTS_PAGE_SIZE = MAX_PAGE_SIZE
-    static final int RETURN_ADJUSTMENTS_RESERVATION = 310 // ~10 + 100 x 3
+    static final int RETURN_ADJUSTMENTS_RESERVATION = 410 // ~10 + 100 x 4 (the item a line is on: cancelled items are left out)
 
     static String returnItemsDocument() {
         return '''query OmsReturnItems($q: String, $first: Int, $after: String) {

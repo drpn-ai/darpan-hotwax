@@ -28,8 +28,9 @@ OmsScriptServiceSupport.runExtract(ec, context, [
                     [pageFetcher: OmsGqlReturnsPageSource.fetcher(new OmsGqlClient(OmsExtractSupport.toPlainMap(a.sourceConfig)),
                             [includeReturnsWithoutShopifyRef: includeReturnsWithoutShopifyRef == true,
                              onlyCancelledReturns: onlyCancelledReturns == true,
-                             // DAR-BE-192 / DAR-BE-445: each return's credit (returnCredit), total (returnGrandTotal),
-                             // gift-card refund (returnGiftCardRefund) and what its credit memo carries (returnTotalLessGiftCard).
+                             // DAR-BE-192 / DAR-BE-445: each return's credit (returnCredit), total (returnGrandTotal), refund
+                             // discrepancy (returnRefundDiscrepancy), gift-card refund (returnGiftCardRefund) and what its
+                             // credit memo carries (returnMemoTotal).
                              withReturnCredit: withReturnCredit == true,
                              // DAR-BE-119: an audit re-checking older open findings reads their returns by id.
                              lookupKeys: (lookupKeys instanceof List) ? (List) lookupKeys : null, lookupKeyField: lookupKeyField])])

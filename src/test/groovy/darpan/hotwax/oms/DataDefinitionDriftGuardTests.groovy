@@ -59,7 +59,7 @@ class DataDefinitionDriftGuardTests {
             changedSince  : "DAR-BE-356: the definition has no changed-since read.",
     ]
     static final Map<String, String> RETURNS_ALLOWED = [
-            withReturnCredit                         : "DAR-BE-192 / DAR-BE-445: the definition does not read the credit HotWax gave each return (returnCredit) nor its adjustments (returnGrandTotal, returnGiftCardRefund, returnTotalLessGiftCard).",
+            withReturnCredit                         : "DAR-BE-192 / DAR-BE-445: the definition does not read the credit HotWax gave each return (returnCredit) nor its adjustments (returnGrandTotal, returnRefundDiscrepancy, returnGiftCardRefund, returnMemoTotal).",
             ("key:" + OmsGqlReturnsPageSource.REPLACEMENT_KEY): "The coded read finds the return that names a replacement order; the definition reads by returnId only.",
             ("key:" + OmsGqlReturnsPageSource.ORDER_KEY)      : "DAR-BE-352: the coded read reads by the return's Shopify order id; the definition reads by returnId only.",
     ]

@@ -293,7 +293,7 @@ class OmsGqlReturnsPageSource {
             if (withReturnTotal) lookups.returnGiftCardRefunds = credited.collectEntries { Map n ->
                 [(n.returnId as String): OmsGqlReturnAssembler.creditOf((List<Map>) n.responses, OmsGqlReturnAssembler.GIFT_CARD)] }
         }
-        if (withReturnTotal) lookups.returnAdjustmentTotals = returnAdjustmentTotals(client, returnIds, pagination)
+        if (withReturnTotal) lookups.returnAdjustments = returnAdjustments(client, returnIds, pagination)
         return kept.collect { Map n -> OmsGqlReturnAssembler.build(n, itemsByReturn[n.returnId as String] ?: [], lookups) }
     }
 
@@ -412,13 +412,12 @@ class OmsGqlReturnsPageSource {
                 OmsGqlQueries.RETURN_CREDITS_CHUNK, OmsGqlQueries.RETURN_CREDITS_CHUNK, OmsGqlQueries.RETURN_CREDITS_RESERVATION, pagination)
     }
 
-    /** DAR-BE-445: returnId -> what its adjustments add to its items (OmsGqlReturnAssembler.adjustmentTotalOf), every page read. */
-    private static Map<String, BigDecimal> returnAdjustmentTotals(OmsGqlClient client, List<String> returnIds, Map pagination) {
+    /** DAR-BE-445: returnId -> its adjustment lines (the assembler totals them), every page read. */
+    private static Map<String, List<Map>> returnAdjustments(OmsGqlClient client, List<String> returnIds, Map pagination) {
         if (!returnIds) return [:]
         return fetchByIds(client, OmsGqlQueries.returnAdjustmentsDocument(), "returnAdjustments", "returnId", returnIds,
                 OmsGqlQueries.RETURN_ADJUSTMENTS_ID_CHUNK, OmsGqlQueries.RETURN_ADJUSTMENTS_PAGE_SIZE, OmsGqlQueries.RETURN_ADJUSTMENTS_RESERVATION, pagination)
                 .groupBy { it.returnId as String }
-                .collectEntries { String id, List<Map> rows -> [(id): OmsGqlReturnAssembler.adjustmentTotalOf(rows)] }
     }
 
     /** DAR-BE-129: product id -> internalName (the SKU), cached per read scope. Shared with the order-items read. */

@@ -368,11 +368,15 @@ class OmsGqlReturnsPageSourceTests {
         assertEquals([], result.errors)
         Map r = (pages.flatten() as List<Map>)[0]
         assertEquals(0, new BigDecimal("59.50").compareTo(r.returnGrandTotal as BigDecimal), "65 - 10 + 4.50, not the discrepancy: ${r.returnGrandTotal}")
+        assertEquals(0, new BigDecimal("-59.50").compareTo(r.returnRefundDiscrepancy as BigDecimal), "the discrepancy apart: ${r.returnRefundDiscrepancy}")
+        assertTrue(requests.find { it.root == "returnAdjustments" }.query.contains("returnItemSeqId"), "which item each line is on")
         assertEquals(new BigDecimal("69.5"), r.returnCredit)
         assertEquals(new BigDecimal("19.5"), r.returnGiftCardRefund, "the gift-card part of the credit, from the same read")
         assertEquals(1, requests.count { (it.query as String).contains("OmsReturnCredits") }, "no second credits query")
         assertTrue(requests.find { (it.query as String).contains("OmsReturnCredits") }.query.contains("paymentMethodTypeId"))
         assertEquals(2, requests.count { it.root == "returnAdjustments" }, "both adjustment pages read")
+
+        assertEquals(0, new BigDecimal("50.00").compareTo(r.returnMemoTotal as BigDecimal), "a discrepancy: 69.50 refunded - 19.50 gift card: ${r.returnMemoTotal}")
 
         requests.clear(); pages.clear()
         Map without = run(client(lookupsAnswering() + [returns: { Map v -> conn([ret("M0001")]) }]), pages)
