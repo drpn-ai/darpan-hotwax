@@ -251,6 +251,8 @@ class OmsGqlReturnAssemblerTests {
      * to a gift card, memo 0.00; POS M291077 1147.25, -1068.84, 100.00 refunded, memo 100.00 (total plus discrepancy would be
      * 78.41); AfterShip M271480 419.04, -179.04, 240.00 store credit, memo 240.00. With no discrepancy the memo is the total:
      * an exchange's credit follows its replacement order (M278161 235.67 credit, 180.67 memo), and a pair nets to none.
+     * A balancing line that does not net out is the same refund difference (UAT play 3): POS M293159 325.00 + 28.85 tax,
+     * -50.00 balancing, 303.85 refunded, memo 303.85; admin M252000's mirrors its whole total, 292.19 refunded and memo.
      */
     @Test
     void aMemoWithARefundDiscrepancyCarriesWhatWasRefunded() {
@@ -268,6 +270,12 @@ class OmsGqlReturnAssemblerTests {
         same("100", memo("POS_RTN_CHANNEL", 1147.25, [adj("SHPFI_REFUND_DISCREP", "-1068.84")], "100", "0"))
         same("180.67", memo("AFTSHIP_RTN_CHANNEL", 220, [adj("EXT_PROMO_ADJUSTMENT", "-55"), adj("RET_SALES_TAX_ADJ", "15.67", "01")], "235.67", "0"))
         same("113.95", memo("POS_RTN_CHANNEL", 113.95, [adj("SHPFI_REFUND_DISCREP", "-113.95"), adj("SHPFI_PEND_REF_DISC", "113.95")], "0", "0"))
+        same("303.85", memo("POS_RTN_CHANNEL", 325, [adj("SHPFI_BALANCING_ADJ", "-50"), adj("RET_SALES_TAX_ADJ", "28.85", "01")], "303.85", "0"))
+        same("292.19", memo("ADMIN_RTN_CHANNEL", 292.19, [adj("SHPFI_BALANCING_ADJ", "292.19")], "292.19", "0"))
+        same("499.43", memo("ADMIN_RTN_CHANNEL", 499.43, [adj("SHPFI_REFUND_DISCREP", "-499.43"), adj("SHPFI_PEND_REF_DISC", "499.43"),
+                adj("SHPFI_BALANCING_ADJ", "499.43")], "499.43", "0"))
+        same("353.85", memo("POS_RTN_CHANNEL", 325, [adj("SHPFI_BALANCING_ADJ", "-50"), adj("SHPFI_BALANCING_ADJ", "50"),
+                adj("RET_SALES_TAX_ADJ", "28.85", "01")], "303.85", "0"))
         Map built = OmsGqlReturnAssembler.build(node(returnChannelEnumId: "POS_RTN_CHANNEL"), [item(returnPrice: 75)],
                 lookups() + [returnAdjustments: [M247650: m272605], returnCredits: [M247650: new BigDecimal("54.58")],
                              returnGiftCardRefunds: [M247650: BigDecimal.ZERO]])

@@ -147,6 +147,7 @@ class OmsGqlReturnAssembler {
         // DAR-BE-445: the return's HotWax total (Aditi 2026-12-02: "the return total is correct in OMS"; an exchange's credit is
         // not it): its items not cancelled plus their adjustments, Shopify's refund bookkeeping left out (adjustmentTotalOf);
         // that bookkeeping's net apart, as returnRefundDiscrepancy. Only when adjustments were read.
+        boolean differs = false
         if (lookups?.containsKey("returnAdjustments")) {
             List<Map> adjustments = (List<Map>) (((Map) lookups.returnAdjustments).get(node.returnId as String) ?: [])
             Set<String> cancelled = sorted.findAll { it.statusId == CANCELLED_ITEM }.collect { normalize(it.returnItemSeqId) } as Set<String>
@@ -154,6 +155,7 @@ class OmsGqlReturnAssembler {
                     .inject(BigDecimal.ZERO) { BigDecimal sum, Map i -> sum + decimal(i.returnPrice) * decimal(i.returnQuantity) }
             record.returnGrandTotal = number(credited + adjustmentTotalOf(adjustments, cancelled))
             record.returnRefundDiscrepancy = number(refundDiscrepancyOf(adjustments))
+            differs = refundDiffers(adjustments)
         }
         // DAR-BE-445: the part of the credit paid back to a Shopify gift card, which a memo can net out (0 when none).
         if (lookups?.containsKey("returnGiftCardRefunds")) {
@@ -161,11 +163,11 @@ class OmsGqlReturnAssembler {
         }
         // DAR-BE-445: what the credit memo carries (a rule compares one field, so it is worked out here), less the gift-card
         // part (Aditi 2026-12-02: the gift-card payment line "is intended for order and returns"): the total; or, where Shopify
-        // refunded other than the total (a refund discrepancy), what was refunded, on any channel (Aditi 2026-12-02; gorjana
-        // POS memos show the difference as a POS Tax Variance line, "fine"). Never the credit otherwise: an exchange's follows
-        // its replacement order (M278161).
+        // refunded other than the total (refundDiffers), what was refunded, on any channel (Aditi 2026-12-02; gorjana POS memos
+        // show the difference as a POS Tax Variance line, "fine"). Never the credit otherwise: an exchange's follows its
+        // replacement order (M278161).
         if (record.containsKey("returnGrandTotal") && record.containsKey("returnGiftCardRefund")) {
-            boolean followsRefund = record.containsKey("returnCredit") && (record.returnRefundDiscrepancy as BigDecimal).signum() != 0
+            boolean followsRefund = record.containsKey("returnCredit") && differs
             BigDecimal carried = (followsRefund ? record.returnCredit : record.returnGrandTotal) as BigDecimal
             record.returnMemoTotal = number(carried - (record.returnGiftCardRefund as BigDecimal))
         }
@@ -209,6 +211,9 @@ class OmsGqlReturnAssembler {
      */
     static final Set<String> REFUND_DISCREPANCY = ["SHPFI_REFUND_DISCREP", "SHPFI_PEND_REF_DISC"] as Set<String>
 
+    /** DAR-BE-445: Shopify's balancing line (refundDiffers): -50.00 on POS M293159, the whole total mirrored on admin M252000. */
+    static final String BALANCING = "SHPFI_BALANCING_ADJ"
+
     /** DAR-BE-445: a return item that was cancelled is not credited (636212 item 00002), so it is not in the total. */
     static final String CANCELLED_ITEM = "RETURN_CANCELLED"
 
@@ -230,6 +235,17 @@ class OmsGqlReturnAssembler {
     static BigDecimal refundDiscrepancyOf(List<Map> adjustments) {
         return (adjustments ?: []).findAll { it != null && it.returnAdjustmentTypeId in REFUND_DISCREPANCY }
                 .inject(BigDecimal.ZERO) { BigDecimal sum, Map a -> sum + decimal(a.amount) }
+    }
+
+    /**
+     * DAR-BE-445: whether Shopify refunded other than the HotWax total, so the memo carries what was refunded: the refund
+     * discrepancy and its pending twin, or the balancing lines, do not net to zero (a pair alone that nets out, M148534, is
+     * no difference). UAT play 3: POS M293159's -50.00 balancing line, memo 303.85 = the refund.
+     */
+    static boolean refundDiffers(List<Map> adjustments) {
+        BigDecimal balancing = (adjustments ?: []).findAll { it != null && it.returnAdjustmentTypeId == BALANCING }
+                .inject(BigDecimal.ZERO) { BigDecimal sum, Map a -> sum + decimal(a.amount) }
+        return refundDiscrepancyOf(adjustments).signum() != 0 || balancing.signum() != 0
     }
 
     /** A response's number to add or multiply, its scale kept; blank, NaN or one BoundedDecimal cannot bound adds nothing (OC242). */

@@ -245,8 +245,8 @@
                     NetSuite credit memo carries it. DAR-BE-445: and the return's adjustments, written as returnGrandTotal (items not
                     cancelled plus their adjustments, Shopify's refund bookkeeping left out), that bookkeeping's net as
                     returnRefundDiscrepancy, the part of the credit paid back to a Shopify gift card as returnGiftCardRefund, and
-                    what the memo carries, less that part, as returnMemoTotal (the total; what was refunded where the return has a
-                    refund discrepancy). Two more lookups a page, so off unless a run side sets it.</description>
+                    what the memo carries, less that part, as returnMemoTotal (the total; what was refunded where Shopify refunded
+                    another amount, a refund discrepancy or balancing line that does not net out). Two more lookups a page, so off unless a run side sets it.</description>
             </parameter>
             <parameter name="onlyCancelledReturns" type="Boolean" default="false">
                 <description>DAR-BE-094 R16. Read ONLY the returns the OMS cancelled (asked of the OMS by status), with or
