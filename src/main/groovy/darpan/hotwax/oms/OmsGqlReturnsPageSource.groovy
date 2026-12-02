@@ -252,6 +252,7 @@ class OmsGqlReturnsPageSource {
         Map<String, String> orderNames = [:]
         Map<String, String> orderDates = [:]
         Map<String, String> orderCustomers = [:]
+        Map<String, String> orderSalesChannels = [:]
         Map<String, String> orderProductStoreIds = [:]
         Map<String, String> orderNetsuiteIds = [:]
         Map<String, Object> orderGrandTotals = [:]
@@ -263,6 +264,7 @@ class OmsGqlReturnsPageSource {
                 orderNames[orderId] = n.orderName as String
                 orderDates[orderId] = n.orderDate as String
                 orderCustomers[orderId] = OmsOrderLineUnitSupport.customerNameOf(n)
+                orderSalesChannels[orderId] = n.salesChannelEnumId as String
                 orderProductStoreIds[orderId] = n.productStoreId as String
                 orderGrandTotals[orderId] = n.grandTotal
                 orderNetsuiteIds[orderId] = netsuiteOrderId(n)
@@ -282,7 +284,12 @@ class OmsGqlReturnsPageSource {
                     ids, OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCTS_RESERVATION, pagination)
                     .findAll { !it.thruDate }.collectEntries { Map n -> [(n.productId as String): n.idValue as String] }
         }
-        Map lookups = [orderExternalIds: orderExternalIds, orderNames: orderNames, orderDates: orderDates, orderCustomers: orderCustomers, orderProductStoreIds: orderProductStoreIds, orderNetsuiteIds: orderNetsuiteIds,
+        // DAR-BE-446: who an orderless return is from, when that is a customer (OmsGqlReturnAssembler.customerPartyOf).
+        List<String> partyIds = kept.collect { Map n -> OmsGqlReturnAssembler.customerPartyOf(n, itemsByReturn.get(n.returnId as String)) }
+                .findAll { it }.unique()
+        Map<String, Object> partyNames = partyIds ? customerNames(client, partyIds, pagination) : [:]
+        Map lookups = [orderExternalIds: orderExternalIds, orderNames: orderNames, orderDates: orderDates, orderCustomers: orderCustomers,
+                       orderSalesChannels: orderSalesChannels, partyNames: partyNames, orderProductStoreIds: orderProductStoreIds, orderNetsuiteIds: orderNetsuiteIds,
                        orderGrandTotals: orderGrandTotals, exchangeChains: exchangeChains(client, items, pagination),
                        orderItemExternalIds: orderItemExternalIds, productNames: productNames,
                        productNetsuiteIds: productNetsuiteIds]
@@ -426,6 +433,19 @@ class OmsGqlReturnsPageSource {
             fetchByIds(client, OmsGqlQueries.productNamesDocument(), "products", "productId", ids,
                     OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCTS_RESERVATION, pagination)
                     .findAll { it.internalName }.collectEntries { Map n -> [(n.productId as String): n.internalName as String] }
+        }
+    }
+
+    /** DAR-BE-446: party id -> the customer's name (first and last), cached per read scope; a party with no name is absent. */
+    private static Map<String, Object> customerNames(OmsGqlClient client, List<String> partyIds, Map pagination) {
+        return OmsGqlLookupCache.lookup(client, OmsGqlLookupCache.CUSTOMER_NAME, partyIds) { List<String> ids ->
+            Map<String, Object> names = [:]
+            fetchByIds(client, OmsGqlQueries.customerPartiesDocument(), "parties", OmsGqlQueries.CUSTOMER_PARTY_KEY, ids,
+                    OmsGqlQueries.PARTIES_ID_CHUNK, OmsGqlQueries.PARTIES_ID_CHUNK, OmsGqlQueries.PARTIES_RESERVATION, pagination).each { Map n ->
+                String name = OmsOrderLineUnitSupport.customerNameOf([billToCustomer: n])
+                if (name) names.putIfAbsent(n.partyId as String, name)
+            }
+            return names
         }
     }
 

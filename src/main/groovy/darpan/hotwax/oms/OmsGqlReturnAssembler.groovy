@@ -66,6 +66,8 @@ class OmsGqlReturnAssembler {
         Map orderNames = (Map) (lookups?.orderNames ?: [:])
         Map orderDates = (Map) (lookups?.orderDates ?: [:])
         Map orderCustomers = (Map) (lookups?.orderCustomers ?: [:])
+        Map orderSalesChannels = (Map) (lookups?.orderSalesChannels ?: [:])
+        Map partyNames = (Map) (lookups?.partyNames ?: [:])
         Map orderProductStoreIds = (Map) (lookups?.orderProductStoreIds ?: [:])
         Map orderNetsuiteIds = (Map) (lookups?.orderNetsuiteIds ?: [:])
         Map orderGrandTotals = (Map) (lookups?.orderGrandTotals ?: [:])
@@ -107,8 +109,13 @@ class OmsGqlReturnAssembler {
         if (orderName) record.orderName = orderName
         String orderDate = sorted ? orderDates.get(sorted.first().orderId as String) : null
         if (orderDate) record.orderDate = orderDate
-        String customerName = sorted ? orderCustomers.get(sorted.first().orderId as String) : null
+        // DAR-BE-446: else, with no origin order, the customer the return is from (customerPartyOf).
+        String customerName = (sorted ? orderCustomers.get(sorted.first().orderId as String) : null) ?:
+                partyNames.get(customerPartyOf(node, items))
         if (customerName) record.customerName = customerName
+        // DAR-BE-446: the origin order's sales channel (POS_SALES_CHANNEL), for the finding's Sales channel. Set only when known.
+        String salesChannel = sorted ? orderSalesChannels.get(sorted.first().orderId as String) : null
+        if (salesChannel) record.orderSalesChannelEnumId = salesChannel
         // DAR-BE-068: the ONE key REST lacks. Return.productStoreId is null on gorjana, so a return's store is
         // its origin order's (the order orderExternalId names). Filterable only: not in keepFieldsBase, so
         // projection strips it before the compare and the compared record stays identical to REST's.
@@ -176,6 +183,9 @@ class OmsGqlReturnAssembler {
         // DAR-BE-094 R8: who the return is from (DISCONTINUED on gorjana's discontinued-stock returns). Filterable only,
         // like orderProductStoreId: not in keepFieldsBase, so the compared record stays REST's.
         record.fromPartyId = normalize(node.fromPartyId)
+        // DAR-BE-446: and, when that is one of HotWax's placeholder accounts (HAPPINESS_GUARANTEE), the account, which the
+        // finding shows as the channel where the return has none (gorjana 633014).
+        if (isPlaceholderParty(record.fromPartyId as String)) record.returnFromAccount = record.fromPartyId
         record.items = builtItems
         return record
     }
@@ -213,6 +223,26 @@ class OmsGqlReturnAssembler {
 
     /** DAR-BE-445: Shopify's balancing line (refundDiffers): -50.00 on POS M293159, the whole total mirrored on admin M252000. */
     static final String BALANCING = "SHPFI_BALANCING_ADJ"
+
+    /**
+     * DAR-BE-446. A party HotWax did not mint: its placeholder accounts (HAPPINESS_GUARANTEE, BLIND_RETURN_CUST,
+     * DISCONTINUED) are named codes, while every party it mints has digits (1133911, M505684; 17 of 17 probed on gorjana
+     * 2026-12-02). HotWax keeps the placeholders as PERSON parties ("gorjana Bethesda"), so the party's type cannot tell.
+     */
+    static boolean isPlaceholderParty(String partyId) {
+        return partyId != null && !partyId.isBlank() && !(partyId =~ /\d/)
+    }
+
+    /**
+     * DAR-BE-446. The party whose name is an orderless return's customer: the one it is from, when it has no origin order
+     * (its first item names none, as every origin-order field reads it) and that party is not a placeholder; else null.
+     */
+    static String customerPartyOf(Map node, List<Map> items) {
+        List<Map> sorted = (items ?: []).findAll { it != null }.sort(false) { normalize(it.returnItemSeqId) ?: "" }
+        if (sorted && normalize(sorted.first().orderId)) return null
+        String party = normalize(node?.fromPartyId)
+        return isPlaceholderParty(party) ? null : party
+    }
 
     /** DAR-BE-445: a return item that was cancelled is not credited (636212 item 00002), so it is not in the total. */
     static final String CANCELLED_ITEM = "RETURN_CANCELLED"

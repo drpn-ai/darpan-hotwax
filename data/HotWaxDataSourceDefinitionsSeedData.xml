@@ -3283,7 +3283,7 @@
   {
    "id": "orders",
    "kind": "query",
-   "document": "query OmsOrderExternalIds($q: String, $first: Int, $after: String) {\n  orders(query: $q, first: $first, after: $after) {\n    edges { node { orderId orderName externalId productStoreId grandTotal orderDate billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsOrderExternalIds($q: String, $first: Int, $after: String) {\n  orders(query: $q, first: $first, after: $after) {\n    edges { node { orderId orderName externalId productStoreId grandTotal orderDate salesChannelEnumId billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "orders",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -3520,6 +3520,7 @@
     "orderName": "orderName",
     "orderDate": "orderDate",
     "customerName": "customerName",
+    "orderSalesChannelEnumId": "salesChannelEnumId",
     "orderProductStoreId": "productStoreId",
     "orderNetsuiteId": "netsuiteId",
     "orderGrandTotal": "grandTotalPlain"
@@ -3597,7 +3598,7 @@
   {
    "id": "exchangeOrders",
    "kind": "query",
-   "document": "query OmsOrderExternalIds($q: String, $first: Int, $after: String) {\n  orders(query: $q, first: $first, after: $after) {\n    edges { node { orderId orderName externalId productStoreId grandTotal orderDate billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsOrderExternalIds($q: String, $first: Int, $after: String) {\n  orders(query: $q, first: $first, after: $after) {\n    edges { node { orderId orderName externalId productStoreId grandTotal orderDate salesChannelEnumId billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "orders",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -3648,7 +3649,7 @@
   {
    "id": "pairOrders",
    "kind": "query",
-   "document": "query OmsOrderExternalIds($q: String, $first: Int, $after: String) {\n  orders(query: $q, first: $first, after: $after) {\n    edges { node { orderId orderName externalId productStoreId grandTotal orderDate billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsOrderExternalIds($q: String, $first: Int, $after: String) {\n  orders(query: $q, first: $first, after: $after) {\n    edges { node { orderId orderName externalId productStoreId grandTotal orderDate salesChannelEnumId billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "orders",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -3823,10 +3824,131 @@
     "orderName": "orderName",
     "orderDate": "orderDate",
     "customerName": "customerName",
+    "orderSalesChannelEnumId": "orderSalesChannelEnumId",
     "orderProductStoreId": "orderProductStoreId",
     "orderNetsuiteId": "orderNetsuiteId",
     "orderId": "orderIdText",
     "orderGrandTotal": "orderGrandTotal"
+   }
+  },
+  {
+   "id": "partyOfReturn",
+   "kind": "derive",
+   "rules": [
+    {
+     "set": "customerPartyId",
+     "when": [
+      {
+       "field": "orderId",
+       "op": "BLANK"
+      },
+      {
+       "field": "fromPartyId",
+       "op": "MATCHES",
+       "values": [
+        ".*\\d.*"
+       ]
+      }
+     ],
+     "value": {
+      "copy": "fromPartyId"
+     }
+    },
+    {
+     "set": "returnFromAccount",
+     "when": [
+      {
+       "field": "fromPartyId",
+       "op": "MATCHES",
+       "values": [
+        "\\D+"
+       ]
+      }
+     ],
+     "value": {
+      "copy": "fromPartyId"
+     }
+    }
+   ]
+  },
+  {
+   "id": "customerParties",
+   "kind": "query",
+   "document": "query OmsCustomerParties($q: String, $first: Int, $after: String) {\n  parties(query: $q, first: $first, after: $after) {\n    edges { node { partyId firstName lastName } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "connectionAt": "parties",
+   "recordsAt": "edges[*].node",
+   "hasNextAt": "pageInfo.hasNextPage",
+   "cursorAt": "pageInfo.endCursor",
+   "bind": {
+    "ids": {
+     "variables": {
+      "q": "roleTypeId:CUSTOMER partyId:{ids}"
+     },
+     "from": "returns.customerPartyId",
+     "chunk": 100,
+     "separator": ",",
+     "parallel": 4
+    }
+   },
+   "paging": {
+    "firstVariable": "first",
+    "afterVariable": "after",
+    "pageSize": 100,
+    "maxPages": 20000
+   },
+   "reservation": 310
+  },
+  {
+   "id": "customerPartyFacts",
+   "kind": "derive",
+   "on": "customerParties",
+   "rules": [
+    {
+     "set": "customerName",
+     "value": {
+      "fn": "join",
+      "sep": " ",
+      "args": [
+       {
+        "fn": "text",
+        "args": [
+         {
+          "copy": "firstName"
+         }
+        ]
+       },
+       {
+        "fn": "text",
+        "args": [
+         {
+          "copy": "lastName"
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "customerOfReturn",
+   "kind": "join",
+   "into": "returns",
+   "from": "customerParties",
+   "on": [
+    {
+     "into": "customerPartyId",
+     "from": "partyId"
+    }
+   ],
+   "fromWhen": [
+    {
+     "field": "customerName",
+     "op": "NOT_BLANK"
+    }
+   ],
+   "copy": {
+    "customerName": "customerName"
    }
   },
   {
@@ -3908,6 +4030,7 @@
     "orderName",
     "orderDate",
     "customerName",
+    "orderSalesChannelEnumId",
     "orderProductStoreId",
     "orderNetsuiteId",
     "orderId",
@@ -3960,6 +4083,7 @@
    "orderName",
    "orderDate",
    "customerName",
+   "orderSalesChannelEnumId",
    "orderProductStoreId",
    "orderNetsuiteId",
    "orderId",
@@ -3970,7 +4094,8 @@
    "openReturnOnOrderId",
    "openReturnOnOrderStatus",
    "netsuiteCreditMemoId",
-   "warrantyId"
+   "warrantyId",
+   "returnFromAccount"
   ],
   "keepRecordFields": true,
   "keepAlways": [

@@ -54,7 +54,9 @@ class OmsGqlReturnsDataDefinitionTests {
             ret("R9", "RETURN_COMPLETED", "SHR9", "2026-10-02T03:00:00Z", []),                                  // an exchange, in NetSuite
             ret("R6", "RETURN_REQUESTED", "SHR6", "2026-09-15T00:00:00Z", []),                                  // outside the window
             // Both Shopify types active and numeric, the newer listed first: the older type wins.
-            ret("R10", "RETURN_REQUESTED", null, "2026-10-02T04:00:00Z", [ident("SHOPIFY_RETURN_ID", "444"), ident("SHOPIFY_RTN_ID", "555")]),
+            // DAR-BE-446: and from HotWax's placeholder account (no digits), which no customer lookup asks.
+            ret("R10", "RETURN_REQUESTED", null, "2026-10-02T04:00:00Z", [ident("SHOPIFY_RETURN_ID", "444"), ident("SHOPIFY_RTN_ID", "555")],
+                    [fromPartyId: "HAPPINESS_GUARANTEE"]),
     ]
 
     private static Map item(String ret, String seq, String order, String line, String product, Object qty, Object price, String status,
@@ -84,7 +86,7 @@ class OmsGqlReturnsDataDefinitionTests {
     }
 
     static final List<Map> ORDERS = [
-            order("RO1", "SHO1", [identifications: [[orderIdentificationTypeId: "NETSUITE_ORDER_ID", idValue: "NSO1"]]]),
+            order("RO1", "SHO1", [identifications: [[orderIdentificationTypeId: "NETSUITE_ORDER_ID", idValue: "NSO1"]], salesChannelEnumId: "WEB_SALES_CHANNEL"]),
             order("RO2", "SHO2", [productStoreId: "STORE_B", billToCustomer: null, grandTotal: 0]),
             order("RO3", "SHO3"),
             order("RO9", "SHX9"),                                                            // R5's replacement: not in NetSuite
@@ -93,6 +95,9 @@ class OmsGqlReturnsDataDefinitionTests {
     ]
     static final List<Map> ORDER_LINES = [[orderId: "RO1", orderItemSeqId: "00001", externalId: "LINE1"],
                                           [orderId: "RO1", orderItemSeqId: "00002", externalId: "LINE2"]]
+    /** DAR-BE-446: R8 has no items, so its customer is the party it is from; HotWax answers a party once per role. */
+    static final List<Map> PARTIES = [[partyId: "CUST1", firstName: "Grace", lastName: "Hopper", roleTypeId: "BILL_TO_CUSTOMER"],
+                                      [partyId: "CUST1", firstName: "Grace", lastName: "Hopper", roleTypeId: "CUSTOMER"]]
     static final List<Map> PRODUCTS = [[productId: "RP1", internalName: "RSKU-1"], [productId: "RP2", internalName: ""]]
     static final List<Map> PRODUCT_IDS = [[productId: "RP1", idValue: "NSP-OLD", thruDate: "2026-01-01T00:00:00Z"], [productId: "RP1", idValue: "NSP1", thruDate: null]]
     static final List<Map> RESPONSES = [[returnId: "R5", responses: [[replacementOrderId: null], [replacementOrderId: "RO9"]]],
@@ -110,7 +115,7 @@ class OmsGqlReturnsDataDefinitionTests {
                 Map<String, List> tables = [OmsReturns: [ "returns", RETURNS], OmsReturnItems: ["returnItems", ITEMS],
                         OmsOrderExternalIds: ["orders", ORDERS], OmsOrderItemExternalIds: ["orderItems", ORDER_LINES],
                         OmsProductNames: ["products", PRODUCTS], OmsProductNetsuiteIds: ["goodIdentifications", PRODUCT_IDS],
-                        OmsReturnResponses: ["returns", RESPONSES]]
+                        OmsReturnResponses: ["returns", RESPONSES], OmsCustomerParties: ["parties", PARTIES]]
                 List table = tables[op]
                 if (table == null) throw new IllegalStateException("unexpected query ${op}")
                 List<Map> rows = ((List<Map>) table[1]).findAll { matches(it, (String) vars.q) }
@@ -253,6 +258,7 @@ class OmsGqlReturnsDataDefinitionTests {
         assertEquals(OmsGqlQueries.productNamesDocument(), docs.productNames)
         assertEquals(OmsGqlQueries.productNetsuiteIdsDocument(), docs.productNetsuiteIds)
         assertEquals(OmsGqlQueries.returnResponsesDocument(), docs.responses)
+        assertEquals(OmsGqlQueries.customerPartiesDocument(), docs.customerParties)
         Map returns = ((List<Map>) d.steps)[0]
         assertEquals(OmsGqlQueries.RETURNS_PAGE_SIZE, ((Map) returns.paging).pageSize)
         assertEquals(OmsGqlQueries.RETURNS_RESERVATION, returns.reservation)

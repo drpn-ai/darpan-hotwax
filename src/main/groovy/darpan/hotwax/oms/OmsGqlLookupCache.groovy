@@ -22,8 +22,10 @@ class OmsGqlLookupCache {
     static final String FACILITY_NAME = "facilityName"
     static final String ORDER = "order"
     static final String ORDER_ITEMS = "orderItems"
+    /** DAR-BE-446: a customer's name by party id, for an orderless return's finding. */
+    static final String CUSTOMER_NAME = "customerName"
 
-    private static final Map<String, Long> TTL = [(PRODUCT_NAME): NAME_TTL_MILLIS, (FACILITY_NAME): NAME_TTL_MILLIS,
+    private static final Map<String, Long> TTL = [(PRODUCT_NAME): NAME_TTL_MILLIS, (FACILITY_NAME): NAME_TTL_MILLIS, (CUSTOMER_NAME): NAME_TTL_MILLIS,
             (PRODUCT_NETSUITE_ID): ID_TTL_MILLIS, (ORDER): ID_TTL_MILLIS, (ORDER_ITEMS): ID_TTL_MILLIS]
     private static final Object ABSENT = new Object()
     /** Past this many entries a lookup first drops the expired ones (a month's returns name ~25,000 orders). */

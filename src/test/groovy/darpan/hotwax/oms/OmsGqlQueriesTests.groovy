@@ -133,6 +133,26 @@ class OmsGqlQueriesTests {
                 "100 per page + 3 scalars x ${OmsGqlQueries.ORDERS_ID_CHUNK} rows must fit the reservation")
     }
 
+    /** DAR-BE-446: the origin order's sales channel rides on the lookup already made (gorjana 2026-12-02: 60 orders 870 -> 930 of 950). */
+    @Test
+    void theReturnsOriginOrderLookupSelectsTheSalesChannel() {
+        assertTrue(OmsGqlQueries.orderExternalIdsDocument().contains("salesChannelEnumId"))
+    }
+
+    /**
+     * DAR-BE-446: an orderless return's customer, by the party it is from. HotWax answers a party once per role (up to 7,
+     * gorjana 1133911), so the lookup asks the CUSTOMER role only: one row a party (16 of 16 probed), 100 a call.
+     */
+    @Test
+    void thePartiesLookupReadsEachCustomersNameOnce() {
+        String doc = OmsGqlQueries.customerPartiesDocument()
+        assertTrue(doc.contains('parties(query: $q, first: $first, after: $after)'), doc)
+        assertTrue(doc.contains("edges { node { partyId firstName lastName } }"), doc)
+        assertEquals("roleTypeId:CUSTOMER partyId", OmsGqlQueries.CUSTOMER_PARTY_KEY)
+        assertTrue(OmsGqlQueries.PARTIES_ID_CHUNK <= 100, "the parties root refuses first above 100 (FIRST_TOO_LARGE)")
+        assertTrue(100 + OmsGqlQueries.PARTIES_ID_CHUNK * 2 <= OmsGqlQueries.PARTIES_RESERVATION, "measured 310 for 100")
+    }
+
     /** Aditi 2026-10-24 (R1 F-100794): "this is a duplicate order": HotWax marks it with an order note, read only when asked. */
     @Test
     void anOrdersNotesAreReadOnlyWhenAsked() {

@@ -133,6 +133,43 @@ class OmsGqlReturnsPageSourceTests {
         assertEquals("c1", requests.findAll { it.root == "returns" }[1].variables.after, "second page must follow the cursor")
     }
 
+    /**
+     * DAR-BE-446. The origin order's sales channel comes on the orders lookup; an orderless return's customer from the party
+     * it is from, one parties call for the page, CUSTOMER role only; a placeholder account and an order's return are never
+     * asked (gorjana 633819 from M505684, 633014 from HAPPINESS_GUARANTEE).
+     */
+    @Test
+    void aReturnsSalesChannelAndWhoItIsFromRideOnThePagesLookups() {
+        Map item = [returnItemSeqId: "00001", productId: "P1", returnQuantity: 1, receivedQuantity: 0, returnPrice: 68,
+                    returnReasonId: "RTN_DMG_PLT", statusId: "RETURN_COMPLETED", returnTypeId: "RTN_REPLACE_EXACT"]
+        Map<String, Closure> h = lookupsAnswering() + [
+                returns    : { Map v -> conn([ret("633819", [fromPartyId: "M505684", returnChannelEnumId: "HAPPINESS_GUARANTEE"]),
+                                              ret("633014", [fromPartyId: "HAPPINESS_GUARANTEE", returnChannelEnumId: null]),
+                                              ret("M0001", [fromPartyId: "1133911"])]) },
+                returnItems: { Map v -> conn([item + [returnId: "633819"], item + [returnId: "633014"],
+                                              [returnId: "M0001", returnItemSeqId: "01", orderId: "GR1", orderItemSeqId: "00101", productId: "P1",
+                                               returnQuantity: 1, receivedQuantity: 0, returnPrice: 65, returnReasonId: "UNKNOWN",
+                                               statusId: "RETURN_REQUESTED", returnTypeId: "RTN_REFUND"]]) },
+                orders     : { Map v -> conn([[orderId: "GR1", externalId: "7186636636291", productStoreId: "STORE", grandTotal: "65.00",
+                                               salesChannelEnumId: "WEB_SALES_CHANNEL", billToCustomer: [firstName: "Ada", lastName: "Lovelace"]]]) },
+                parties    : { Map v -> conn([[partyId: "M505684", firstName: "Cristina", lastName: "Mieth"]]) }]
+        List<List<Map>> pages = []
+        Map result = run(client(h), pages)
+
+        assertEquals([], result.errors)
+        Map<String, Map> byId = (pages.flatten() as List<Map>).collectEntries { [(it.returnId): it] }
+        assertEquals(["Cristina Mieth", null, "Ada Lovelace"], ["633819", "633014", "M0001"].collect { byId[it].customerName })
+        assertEquals([null, "HAPPINESS_GUARANTEE", null], ["633819", "633014", "M0001"].collect { byId[it].returnFromAccount })
+        assertEquals("WEB_SALES_CHANNEL", byId["M0001"].orderSalesChannelEnumId)
+        assertEquals(["roleTypeId:CUSTOMER partyId:M505684"], requests.findAll { it.root == "parties" }.collect { it.variables.q })
+    }
+
+    @Test
+    void aPageOfReturnsAllWithOrdersAsksNoParties() {
+        run(client(lookupsAnswering() + [returns: { Map v -> conn([ret("M0001")]) }]))
+        assertEquals([], requests.findAll { it.root == "parties" })
+    }
+
     // ------------------------------------------------------------------------------------------- DAR-BE-318 (Task 18)
 
     /** The window's returns of every class: kept, cancelled (with and without a Shopify reference), and no reference. */

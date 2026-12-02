@@ -306,6 +306,37 @@ class OmsGqlReturnAssemblerTests {
         assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups()).containsKey("orderDate"))
     }
 
+    /** DAR-BE-446 (Aditi 2026-12-02 on R2 633014: "why the blanks for channel and customer"): the origin order's channel. */
+    @Test
+    void aReturnCarriesItsOriginOrdersSalesChannel() {
+        Map built = OmsGqlReturnAssembler.build(node(), [item()], lookups() + [orderSalesChannels: [GR1: "POS_SALES_CHANNEL"]])
+        assertEquals("POS_SALES_CHANNEL", built.orderSalesChannelEnumId)
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups()).containsKey("orderSalesChannelEnumId"))
+    }
+
+    /**
+     * DAR-BE-446. A return with no origin order (gorjana's Happiness Guarantee returns) names the customer it is from;
+     * one from HotWax's placeholder account (HAPPINESS_GUARANTEE, kept as a PERSON "gorjana Bethesda") names that account
+     * instead, never as a customer. HotWax mints party ids with digits; its placeholders have none (17 of 17 probed).
+     */
+    @Test
+    void anOrderlessReturnNamesTheCustomerOrAccountItIsFrom() {
+        Map names = [partyNames: [M505684: "Cristina Mieth", HAPPINESS_GUARANTEE: "gorjana Bethesda"]]
+        Map orderless = [orderId: null, orderItemSeqId: null]
+        Map fromCustomer = OmsGqlReturnAssembler.build(node(returnId: "633819", fromPartyId: "M505684"), [item(orderless)], lookups() + names)
+        assertEquals("Cristina Mieth", fromCustomer.customerName)
+        assertFalse(fromCustomer.containsKey("returnFromAccount"))
+        Map withOrder = OmsGqlReturnAssembler.build(node(fromPartyId: "M505684"), [item()], lookups() + names + [orderCustomers: [GR1: "Ada Lovelace"]])
+        assertEquals("Ada Lovelace", withOrder.customerName, "an origin order's customer stays the return's")
+        Map fromAccount = OmsGqlReturnAssembler.build(node(returnId: "633014", fromPartyId: "HAPPINESS_GUARANTEE", returnChannelEnumId: null),
+                [item(orderless)], lookups() + names)
+        assertFalse(fromAccount.containsKey("customerName"))
+        assertEquals("HAPPINESS_GUARANTEE", fromAccount.returnFromAccount)
+        assertEquals(["BLIND_RETURN_CUST", "DISCONTINUED"], ["BLIND_RETURN_CUST", "DISCONTINUED", "1133911", "M505684", null, ""]
+                .findAll { OmsGqlReturnAssembler.isPlaceholderParty(it as String) })
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups()).containsKey("returnFromAccount"))
+    }
+
     @Test
     void aReturnCarriesItsOwnDateAndHowLongBeforeItsEntryItWasMade() {
         Map old = OmsGqlReturnAssembler.build(node(entryDate: "2026-10-21T21:31:59.301Z", returnDate: "2022-06-06T20:37:51Z"), [item()], lookups())

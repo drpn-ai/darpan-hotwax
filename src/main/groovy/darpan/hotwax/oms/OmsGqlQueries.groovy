@@ -301,7 +301,7 @@ class OmsGqlQueries {
     static final int RETURN_ITEMS_PAGE_SIZE = 85
     static final int RETURN_ITEMS_RESERVATION = 1000 // ~10 + 85 x 11
     static final int ORDERS_ID_CHUNK = 60
-    static final int ORDERS_RESERVATION = 950        // 100 + 60 x ~14 (productStoreId, DAR-BE-068; identifications(3), DAR-BE-116)
+    static final int ORDERS_RESERVATION = 950        // 100 + 60 x ~14 (productStoreId, DAR-BE-068; identifications(3), DAR-BE-116); live 930 with salesChannelEnumId (DAR-BE-446, gorjana 2026-12-02)
     static final int ORDER_ITEMS_ID_CHUNK = 100
     static final int ORDER_ITEMS_PAGE_SIZE = 100
     static final int ORDER_ITEMS_RESERVATION = 450   // 100 + 100 x 3
@@ -334,6 +334,23 @@ class OmsGqlQueries {
     static final int ORDER_STATUSES_RESERVATION = 150 // 100 + 50 x 1, three scalar fields (live RAILS 2026-10-22)
     static final int PRODUCTS_ID_CHUNK = 100
     static final int PRODUCTS_RESERVATION = 350      // 100 + 100 x 2
+    /**
+     * DAR-BE-446. The customers orderless returns are from, by party id. HotWax answers a party once per role (up to 7), so
+     * the CUSTOMER role alone: one row a party (16 of 16 probed on gorjana 2026-12-02, its placeholder accounts included).
+     * The parties root refuses first above 100.
+     */
+    static final String CUSTOMER_PARTY_KEY = "roleTypeId:CUSTOMER partyId"
+    static final int PARTIES_ID_CHUNK = 100
+    static final int PARTIES_RESERVATION = 310       // live 310 for 100 (gorjana 2026-12-02)
+
+    static String customerPartiesDocument() {
+        return '''query OmsCustomerParties($q: String, $first: Int, $after: String) {
+  parties(query: $q, first: $first, after: $after) {
+    edges { node { partyId firstName lastName } }
+    pageInfo { hasNextPage endCursor }
+  }
+}'''
+    }
 
     /** Half-open on entryDate, like REST. It MAY contain `<`: it travels as a variable, never inside the document. */
     static String returnsWindowFilter(String fromIso, String thruIso) {
@@ -413,7 +430,7 @@ class OmsGqlQueries {
     static String orderExternalIdsDocument() {
         return '''query OmsOrderExternalIds($q: String, $first: Int, $after: String) {
   orders(query: $q, first: $first, after: $after) {
-    edges { node { orderId orderName externalId productStoreId grandTotal orderDate billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }
+    edges { node { orderId orderName externalId productStoreId grandTotal orderDate salesChannelEnumId billToCustomer { firstName lastName } identifications(first: 3) { orderIdentificationTypeId idValue } } }
     pageInfo { hasNextPage endCursor }
   }
 }'''
