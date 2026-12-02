@@ -274,4 +274,20 @@ class OmsGqlQueriesTests {
         assertTrue(OmsGqlQueries.sharedOrdersCover(["orderId", "shipGroupsFull"] as Set), "the shared read reads shipGroups")
         assertFalse(OmsGqlQueries.sharedOrdersCover(["orderId", "notesFull"] as Set), "the shared read reads no notes")
     }
+
+    /**
+     * DAR-BE-445: moqui-gql refuses `first` above MAX_PAGE_SIZE on every root (FIRST_TOO_LARGE). returnAdjustments at 250
+     * failed R9's UAT play on 2026-12-02 ("'first: 250' on 'returnAdjustments' exceeds maxFirst 100"); the unit fakes have
+     * no ceiling, so every page size is held to it here, including a root added later.
+     */
+    @Test
+    void everyPageSizeStaysWithinMoquiGqlsFirstCeiling() {
+        Map<String, Integer> sizes = OmsGqlQueries.declaredFields
+                .findAll { java.lang.reflect.Modifier.isStatic(it.modifiers) && it.name.endsWith("_PAGE_SIZE") }
+                .collectEntries { java.lang.reflect.Field f -> f.accessible = true; [(f.name): (f.get(null) as Integer)] }
+        assertTrue(sizes.size() >= 10, "the page sizes were found: ${sizes.keySet()}")
+        sizes.each { String name, Integer size ->
+            assertTrue(size > 0 && size <= OmsGqlQueries.MAX_PAGE_SIZE, "${name} = ${size}, outside 1..${OmsGqlQueries.MAX_PAGE_SIZE}")
+        }
+    }
 }

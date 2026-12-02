@@ -394,10 +394,11 @@ class OmsGqlQueries {
 }'''
     }
 
-    // ~4.5 adjustments a return on gorjana (616 probed, at most 20): 100 returns a query, 250 rows a page.
+    // ~4.5 adjustments a return on gorjana (616 probed, at most 20): 100 returns a query, so ~5 pages of MAX_PAGE_SIZE rows
+    // (moqui-gql refuses more: 250 failed R9's UAT play, FIRST_TOO_LARGE).
     static final int RETURN_ADJUSTMENTS_ID_CHUNK = 100
-    static final int RETURN_ADJUSTMENTS_PAGE_SIZE = 250
-    static final int RETURN_ADJUSTMENTS_RESERVATION = 800 // ~10 + 250 x 3
+    static final int RETURN_ADJUSTMENTS_PAGE_SIZE = MAX_PAGE_SIZE
+    static final int RETURN_ADJUSTMENTS_RESERVATION = 310 // ~10 + 100 x 3
 
     static String returnItemsDocument() {
         return '''query OmsReturnItems($q: String, $first: Int, $after: String) {

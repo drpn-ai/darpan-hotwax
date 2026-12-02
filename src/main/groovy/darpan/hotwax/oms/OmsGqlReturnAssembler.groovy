@@ -154,6 +154,11 @@ class OmsGqlReturnAssembler {
         if (lookups?.containsKey("returnGiftCardRefunds")) {
             record.returnGiftCardRefund = number(((Map) lookups.returnGiftCardRefunds).get(node.returnId as String) ?: BigDecimal.ZERO)
         }
+        // DAR-BE-445: what the credit memo carries, the total less the gift-card part (Aditi 2026-12-02: the gift-card payment
+        // line "is intended for order and returns"). A rule compares one field, so the subtraction is made here.
+        if (record.containsKey("returnGrandTotal") && record.containsKey("returnGiftCardRefund")) {
+            record.returnTotalLessGiftCard = number((record.returnGrandTotal as BigDecimal) - (record.returnGiftCardRefund as BigDecimal))
+        }
         record.currencyUomId = node.currencyUomId
         record.returnChannelEnumId = node.returnChannelEnumId
         // DAR-BE-094 R8: who the return is from (DISCONTINUED on gorjana's discontinued-stock returns). Filterable only,

@@ -195,6 +195,29 @@ class OmsGqlReturnAssemblerTests {
         assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnCredits: [:]]).containsKey("returnGiftCardRefund"))
     }
 
+    /**
+     * DAR-BE-445: what a credit memo carries. Aditi 2026-12-02: the gift-card payment line "is intended for order and
+     * returns", so a memo is the return's total less the part refunded to a gift card. M276260: 368.00 + 28.52 tax, 16.17
+     * to a gift card, memo 380.35; M271268: 255.28 all to a gift card, memo 0.00. Written only when both were read.
+     */
+    @Test
+    void aMemoCarriesTheReturnTotalLessItsGiftCardRefund() {
+        Closure same = { String expected, Object actual -> assertEquals(0, new BigDecimal(expected).compareTo(actual as BigDecimal), "${expected} vs ${actual}") }
+        Closure both = { String adjustments, String giftCard ->
+            lookups() + [returnAdjustmentTotals: [M247650: new BigDecimal(adjustments)], returnGiftCardRefunds: [M247650: new BigDecimal(giftCard)]] }
+
+        Map m276260 = OmsGqlReturnAssembler.build(node(), [item(returnPrice: 368)], both("28.52", "16.17"))
+        same("396.52", m276260.returnGrandTotal)
+        same("380.35", m276260.returnTotalLessGiftCard)
+        same("0", OmsGqlReturnAssembler.build(node(), [item(returnPrice: new BigDecimal("255.28"))], both("0", "255.28")).returnTotalLessGiftCard)
+        same("180.67", OmsGqlReturnAssembler.build(node(), [item(returnPrice: 220)], both("-39.33", "0")).returnTotalLessGiftCard)
+        same("140", OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnAdjustmentTotals: [:], returnGiftCardRefunds: [:]]).returnTotalLessGiftCard)
+
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnAdjustmentTotals: [:]]).containsKey("returnTotalLessGiftCard"))
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups() + [returnGiftCardRefunds: [:]]).containsKey("returnTotalLessGiftCard"))
+        assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups()).containsKey("returnTotalLessGiftCard"))
+    }
+
     private static Map adj(String type, Object amount) {
         return [returnId: "M278161", returnAdjustmentTypeId: type, amount: amount]
     }
