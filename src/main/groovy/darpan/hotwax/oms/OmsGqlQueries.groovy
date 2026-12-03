@@ -31,8 +31,11 @@ class OmsGqlQueries {
      */
     static final int REFNUM_PAYMENT_PREF_SLOTS = 5
     static final double PAGE_OVERHEAD = 100d
-    static final double HEADER_COST = 8.0d           // the ALWAYS_FIELDS, per order
     static final double EXTRA_SCALAR_COST = 1.5d     // each further header scalar, per order (conservative)
+    /** The seven ALWAYS_FIELDS before DAR-BE-453, per order, as measured live (gorjana 2026-10-01). */
+    static final double MEASURED_HEADER_COST = 8.0d
+    /** The ALWAYS_FIELDS, per order: the measured seven, and salesChannelEnumId (DAR-BE-453) at the conservative scalar cost. */
+    static final double HEADER_COST = MEASURED_HEADER_COST + EXTRA_SCALAR_COST
     static final double PER_SLOT_COST = 4.0d
     /** The OPP fields the presence read has always asked. */
     static final List<String> PAYMENT_SLOT_FIELDS = ["paymentMethodTypeId", "statusId", "maxAmount"].asImmutable()
@@ -46,9 +49,13 @@ class OmsGqlQueries {
     static final Set<String> HEADER_FIELDS = ["orderId", "orderName", "externalId", "statusId", "statusFlowId",
             "orderTypeId", "orderDate", "grandTotal", "currencyUomId", "productStoreId", "salesChannelEnumId",
             "orderItemCount", "lastUpdatedTxStamp"] as Set
-    /** Always selected: the compare key, the built-in non-sales filter, and the REST keepFieldsBase. */
+    /**
+     * Always selected: the compare key, the built-in non-sales filter, and the REST keepFieldsBase. DAR-BE-453: and the
+     * order's sales channel, a basic fact of every order (a unit carries its order's), on every tenant's Order type
+     * (public SDL, 2026-12-03: gorjana, rails, dollskill, malbon, newera, mephisto and smus-maarg).
+     */
     static final List<String> ALWAYS_FIELDS = ["orderId", "orderName", "externalId", "statusId", "orderTypeId",
-            "orderDate", "grandTotal"]
+            "orderDate", "grandTotal", "salesChannelEnumId"]
     /**
      * S99-025 (OC224): each nested list read with first: N (NESTED_FIELDS' limit) and its flag, true when the list holds N
      * rows and so may be cut short. Written only on a list that came back non-empty; asking for a flag reads its list.
@@ -109,6 +116,15 @@ class OmsGqlQueries {
     }
 
     /**
+     * DAR-BE-453 (Aditi 2026-12-03: "dashes are unexeptable for information that is expected when order is created"). What
+     * every order read carries, whatever its run asked for: the customer, the sales channel and the ship groups (each
+     * group's method), so a finding's card names them. Before, a run's projection decided: Gorjana RS_100518 asked them,
+     * Rails RS_100612 and Malbon RS_100562 did not, and their cards drew dashes. Costs a read that asked none of them 16.2
+     * an order (ship groups 12.5, bill-to 2.2, sales channel 1.5): a presence-only page holds 26 orders, not 50.
+     */
+    static final List<String> BASIC_FACT_FIELDS = ["billToCustomer", "salesChannelEnumId", "shipGroups"].asImmutable()
+
+    /**
      * DAR-BE-239: the required fields plus the ones the run's rules read (readFields), so a field this document selects
      * only when asked is asked for. Before, a scheduled run sent no projection, its read was the shared one, and
      * paymentRefNums never came back: the transaction rule passed every order. Not a projection: a run with neither a
@@ -131,7 +147,9 @@ class OmsGqlQueries {
     }
 
     static Map orderGrainPagePlan(Set<String> requiredFields) {
-        Set<String> wanted = requiredFields ?: ([] as Set<String>)
+        // DAR-BE-453: whatever a run asks, the page reads an order's basic facts (the shared read always has).
+        Set<String> wanted = new LinkedHashSet<String>(requiredFields ?: ([] as Set<String>))
+        wanted.addAll(BASIC_FACT_FIELDS)
         List<String> unknown = wanted.findAll { String f -> !orderFieldSelectable(f) }.sort()
         if (unknown) {
             throw new IllegalArgumentException("The OMS GraphQL order extract cannot supply field(s) ${unknown}. " +
@@ -188,7 +206,10 @@ class OmsGqlQueries {
      */
     static Set<String> keepWithCompanions(Set<String> keepFieldSet) {
         // DAR-BE-318 (ruling P3b1-9): the companions live in the projection the kept-copy projection service also trims with
-        return OmsKeptFieldsProjection.withCompanions(keepFieldSet, OmsKeptFieldsProjection.OMS_ORDERS.companions)
+        if (keepFieldSet == null) return null
+        // DAR-BE-453: and an order's basic facts, as OmsKeptFieldsProjection.keptBy keeps them.
+        return OmsKeptFieldsProjection.withCompanions(new LinkedHashSet<String>(keepFieldSet) + OmsKeptFieldsProjection.OMS_ORDERS.alwaysKept,
+                OmsKeptFieldsProjection.OMS_ORDERS.companions)
     }
 
     /** Requested (= actual) cost of one orders page under the measured model. */

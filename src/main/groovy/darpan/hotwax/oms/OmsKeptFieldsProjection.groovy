@@ -62,6 +62,8 @@ class OmsKeptFieldsProjection {
 
     /** HotWax OMS orders (extract#HotWaxOmsGqlOrders, order grain). */
     static final Spec OMS_ORDERS = new Spec(
+            // DAR-BE-453: an order's basic facts, kept by every projection (OmsGqlQueries.keepWithCompanions reads them).
+            alwaysKept: OmsGqlQueries.BASIC_FACT_FIELDS,
             // S99-025: each nested list keeps its full flag too (OmsGqlQueries.NESTED_FULL_FLAGS).
             companions: [paymentPreferences: ["paymentPreferenceSlotsFull"] as Set<String>] +
                     OmsGqlQueries.NESTED_FULL_FLAGS.collectEntries { k, v -> [(k): [v] as Set<String>] },
@@ -111,9 +113,11 @@ class OmsKeptFieldsProjection {
             keep.addAll(spec.appended)
             return keep
         }
-        Set<String> keep = withCompanions(keepSet(rawFields), spec.companions)
-        if (keep == null || !(spec.alwaysKept || spec.appended)) return keep
-        return new LinkedHashSet<String>(keep) + spec.alwaysKept + spec.appended
+        Set<String> asked = keepSet(rawFields)
+        if (asked == null) return null
+        // The always-kept fields bring their companions too (an order's shipGroups its shipGroupsFull flag).
+        Set<String> keep = withCompanions(spec.alwaysKept ? new LinkedHashSet<String>(asked) + spec.alwaysKept : asked, spec.companions)
+        return spec.appended ? new LinkedHashSet<String>(keep) + spec.appended : keep
     }
 
     /** {@code fields} without the spec's appended fields, which no read asks for; null stays null. */

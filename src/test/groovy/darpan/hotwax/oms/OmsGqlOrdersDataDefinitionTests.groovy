@@ -320,8 +320,8 @@ class OmsGqlOrdersDataDefinitionTests {
         assertEquals("t1", byId.O1.paymentRefNums)
         assertEquals(null, byId.O4.paymentRefNums, "five rows fill five slots: no list is claimed")
         assertEquals("t6", byId.O5.paymentRefNums, "two rows do not fill five slots")
-        // S99-025: keeping shipGroups keeps shipGroupsFull (O1 has one ship group: false).
-        assertEquals((BASE + ["paymentRefNums", "shipGroupsFull"]) as Set, byId.O1.keySet())
+        // S99-025: keeping shipGroups keeps shipGroupsFull (O1 has one ship group: false). DAR-BE-453: and the sales channel.
+        assertEquals((BASE + ["paymentRefNums", "shipGroupsFull", "salesChannelEnumId"]) as Set, byId.O1.keySet())
         assertTrue(!byId.O4.containsKey("paymentRefNums"), "a list the slots cut short is not written")
         Map raw = data(new Server(), window(["orderId", "paymentPreferences"]))
         assertFalse(((List<Map>) raw.records).isEmpty(), "the raw-rows read wrote orders")

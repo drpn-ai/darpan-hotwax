@@ -24,7 +24,9 @@ class OmsGqlQueriesTests {
         // at 1000 (60 returns -> 1260 COST_EXCEEDED). So the page is sized to the query cap, and the speed
         // comes from parallel slices spending the bigger bucket.
         Map plan = OmsGqlQueries.orderGrainPagePlan(PRESENCE_KEEP)
-        assertTrue((plan.pageSize as int) >= 50, "${plan.pageSize}")
+        // DAR-BE-453: 26 since every order also reads its basic facts (50 before): the customer, sales channel and ship
+        // groups the card names. Twice the pages on a presence-only read, against a 20000 bucket refilling at 2000/s.
+        assertTrue((plan.pageSize as int) >= 26, "${plan.pageSize}")
         assertTrue(OmsGqlQueries.estimatedPageCost((int) plan.pageSize, OmsGqlQueries.PAYMENT_PREF_SLOTS, 0, []) <= 1000)
     }
 
@@ -41,7 +43,10 @@ class OmsGqlQueriesTests {
     void nestedListsAreOnlyRequestedWhenSomethingReadsThem() {
         String doc = OmsGqlQueries.orderGrainPagePlan(PRESENCE_KEEP).document as String
         assertFalse(doc.contains("identifications"))
-        assertFalse(doc.contains("shipGroups"))
+        assertFalse(doc.contains("notes("))
+        assertFalse(doc.contains("statuses("))
+        // DAR-BE-453: except an order's basic facts, read whatever is asked.
+        assertTrue(doc.contains("shipGroups(first: 3)") && doc.contains("billToCustomer {"), doc)
     }
 
     @Test
@@ -94,12 +99,15 @@ class OmsGqlQueriesTests {
 
     @Test
     void theCostModelReproducesTheFourShapesMeasuredLiveOnGorjana() {
-        // P0, 2026-10-01: requested == actual cost, so the model must hit these exactly.
-        // 50 x k3 = 1100 is the shape that came back COST_EXCEEDED.
-        assertEquals(700, OmsGqlQueries.estimatedPageCost(50, 1, 0, []))
-        assertEquals(1100, OmsGqlQueries.estimatedPageCost(50, 3, 0, []))
-        assertEquals(600, OmsGqlQueries.estimatedPageCost(25, 3, 0, []))
-        assertEquals(400, OmsGqlQueries.estimatedPageCost(25, 1, 0, []))
+        // P0, 2026-10-01: requested == actual cost, so the model must hit these exactly: 700, 1100 and 600 for the seven
+        // header fields then read. 50 x k3 = 1100 is the shape that came back COST_EXCEEDED. DAR-BE-453 reads an eighth
+        // (salesChannelEnumId) on every order, charged at the conservative scalar cost on top of what was measured.
+        double extra = OmsGqlQueries.EXTRA_SCALAR_COST
+        assertEquals(8.0d, OmsGqlQueries.MEASURED_HEADER_COST)
+        assertEquals((int) Math.ceil(700 + 50 * extra), OmsGqlQueries.estimatedPageCost(50, 1, 0, []))
+        assertEquals((int) Math.ceil(1100 + 50 * extra), OmsGqlQueries.estimatedPageCost(50, 3, 0, []))
+        assertEquals((int) Math.ceil(600 + 25 * extra), OmsGqlQueries.estimatedPageCost(25, 3, 0, []))
+        assertEquals((int) Math.ceil(400 + 25 * extra), OmsGqlQueries.estimatedPageCost(25, 1, 0, []))
     }
 
     @Test
@@ -107,6 +115,9 @@ class OmsGqlQueriesTests {
         // Review C1: with no projection the filter fields were discarded, so a filter on a field the
         // document never selected excluded nothing. DAR-BE-318: the same for the fields Spark Keep reads.
         assertEquals(["productStoreId"] as Set, OmsGqlQueries.requiredFields(null, ["productStoreId"]))
+        // DAR-BE-453: and the page reads an order's basic facts all the same.
+        String doc = OmsGqlQueries.orderGrainPagePlan(["productStoreId"] as Set).document as String
+        assertTrue(doc.contains("salesChannelEnumId") && doc.contains("billToCustomer {") && doc.contains("shipGroups(first: 3)"), doc)
     }
 
     /** DAR-BE-129: an order read the shared orders read covers joins it; one needing a field it lacks reads alone. */
@@ -204,7 +215,9 @@ class OmsGqlQueriesTests {
     @Test
     void keepingPaymentPreferencesKeepsTheSlotsFullFlag() {
         assertTrue(OmsGqlQueries.keepWithCompanions(["orderId", "paymentPreferences"] as Set).contains("paymentPreferenceSlotsFull"))
-        assertEquals(["orderId"] as Set, OmsGqlQueries.keepWithCompanions(["orderId"] as Set))
+        // DAR-BE-453: and an order's basic facts, the ship groups with their full flag.
+        assertEquals(["orderId", "billToCustomer", "salesChannelEnumId", "shipGroups", "shipGroupsFull"],
+                OmsGqlQueries.keepWithCompanions(["orderId"] as Set) as List)
         assertNull(OmsGqlQueries.keepWithCompanions(null))
     }
 
@@ -242,8 +255,10 @@ class OmsGqlQueriesTests {
         assertEquals(2.0d, OmsGqlQueries.slotCost(["manualRefNum"]))
         // The measured pages, through the cost model itself (these were literal arithmetic, touching no code).
         double seven = OmsGqlQueries.slotCost(["a", "b", "c", "d", "e", "f", "g"])
-        assertEquals(1500, OmsGqlQueries.estimatedPageCost(25, 6, 0, [], seven), "25 x 6 slots was refused at the 1000 cap")
-        assertEquals(700, OmsGqlQueries.estimatedPageCost(15, 4, 0, [], seven), "15 x 4 slots went through")
+        // DAR-BE-453: plus the eighth header field on every order.
+        double extra = OmsGqlQueries.EXTRA_SCALAR_COST
+        assertEquals((int) Math.ceil(1500 + 25 * extra), OmsGqlQueries.estimatedPageCost(25, 6, 0, [], seven), "25 x 6 slots was refused at the 1000 cap")
+        assertEquals((int) Math.ceil(700 + 15 * extra), OmsGqlQueries.estimatedPageCost(15, 4, 0, [], seven), "15 x 4 slots went through")
     }
 
     @Test

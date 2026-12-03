@@ -5,15 +5,16 @@
 
   OMS_ORDER_ITEMS_GQL_V1: the OMS order-items read at unit grain, equal to the coded extract#HotWaxOmsGqlOrderItems
   (OmsGqlOrderItemsDataDefinitionTests proves it on scripted answers). Its queries are the coded documents word for
-  word; the coded read's quirks are kept on purpose for equality (netsuiteOrderId "NONE", salesChannelEnumId never
-  selected, omsOrderDate as epoch millis, quantity "1.0" = 0 units under STRICT_INT, a 4th ship group cut by first: 3),
+  word; the coded read's quirks are kept on purpose for equality (netsuiteOrderId "NONE", omsOrderDate as epoch millis, quantity "1.0" = 0 units under STRICT_INT, a 4th ship group cut by first: 3),
   each fixed later as a one-row edit. DRAFT: no connector reads with it until the cutover.
 
   OMS_ORDERS_GQL_V1: the OMS sales-orders read at order grain, equal to the coded extract#HotWaxOmsGqlOrders
   (OmsGqlOrdersDataDefinitionTests). The document's fields are selections chosen by what a run keeps or filters on, at
-  the coded costs (OmsGqlQueries: 8 an order, 1.5 an extra scalar, slots x (1 + fields), the nested parts' measured
+  the coded costs (OmsGqlQueries: 9.5 an order, 1.5 an extra scalar, slots x (1 + fields), the nested parts' measured
   costs, (950 - 100) / cost, at most 100 a page); exchange orders are dropped with their manifest beside the extract.
   Allowed differences: no shared read, a fixed reservation, counts at the metadata top level. DRAFT until cutover.
+  DAR-BE-453: every order read carries the order's basic facts whatever a run keeps: salesChannelEnumId in the fixed
+  scalars, the ship groups and bill-to name always selected, all four kept (record.keepAlways).
   DAR-BE-251: itemQuantity (the order's item rows' quantities summed) is read from the items by the page's order ids only
   when a run asks for it, as the coded read does, plus (DAR-BE-300) the units of the EXC- orders exchanging its lines: each
   EXC- item row takes the first EXCHANGE assoc's original (HotWax writes one a line), so an EXC- order counts once.
@@ -111,7 +112,7 @@
   {
    "id": "orders",
    "kind": "query",
-   "document": "query OmsOrderGrain($q: String, $first: Int, $after: String) {\n  orders(query: $q, sortKey: ORDER_DATE, reverse: false, first: $first, after: $after) {\n    edges { node {\n      orderId orderName externalId statusId orderTypeId orderDate grandTotal currencyUomId\n      paymentPreferences(first: 2) { paymentMethodTypeId statusId maxAmount }\n      shipGroups(first: 3) { edges { node { shipGroupSeqId facilityId shipmentMethodTypeId } } }\n      billToCustomer { firstName lastName }\n    } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsOrderGrain($q: String, $first: Int, $after: String) {\n  orders(query: $q, sortKey: ORDER_DATE, reverse: false, first: $first, after: $after) {\n    edges { node {\n      orderId orderName externalId statusId orderTypeId orderDate grandTotal salesChannelEnumId currencyUomId\n      paymentPreferences(first: 2) { paymentMethodTypeId statusId maxAmount }\n      shipGroups(first: 3) { edges { node { shipGroupSeqId facilityId shipmentMethodTypeId } } }\n      billToCustomer { firstName lastName }\n    } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "orders",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -148,11 +149,11 @@
     "afterVariable": "after",
     "pageSize": {
      "budget": 850,
-     "costPerRecord": 32.2
+     "costPerRecord": 33.7
     },
     "maxPages": 20000
    },
-   "reservation": 988
+   "reservation": 993
   },
   {
    "id": "groupList",
@@ -695,7 +696,8 @@
     "orderName",
     "externalId",
     "orderTypeId",
-    "orderDate"
+    "orderDate",
+    "salesChannelEnumId"
    ]
   }
  ],
@@ -799,7 +801,7 @@
   {
    "id": "orders",
    "kind": "query",
-   "document": "query OmsOrderGrain($q: String, $first: Int, $after: String) {\n  orders(query: $q, sortKey: ORDER_DATE, reverse: false, first: $first, after: $after) {\n    edges { node {\n      orderId orderName externalId statusId orderTypeId orderDate grandTotal {{scalars}}\n      {{payments}}\n      {{nested}}\n    } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsOrderGrain($q: String, $first: Int, $after: String) {\n  orders(query: $q, sortKey: ORDER_DATE, reverse: false, first: $first, after: $after) {\n    edges { node {\n      orderId orderName externalId statusId orderTypeId orderDate grandTotal salesChannelEnumId {{scalars}}\n      {{payments}}\n      {{nested}}\n    } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "selections": [
     {
      "at": "scalars",
@@ -841,20 +843,6 @@
       }
      ],
      "text": "productStoreId",
-     "cost": 1.5
-    },
-    {
-     "at": "scalars",
-     "when": [
-      {
-       "field": "wanted[*]",
-       "op": "IN",
-       "values": [
-        "salesChannelEnumId"
-       ]
-      }
-     ],
-     "text": "salesChannelEnumId",
      "cost": 1.5
     },
     {
@@ -1002,30 +990,11 @@
     },
     {
      "at": "nested",
-     "when": [
-      {
-       "field": "wanted[*]",
-       "op": "IN",
-       "values": [
-        "shipGroups",
-        "shipGroupsFull"
-       ]
-      }
-     ],
      "text": "shipGroups(first: 3) { edges { node { shipGroupSeqId facilityId shipmentMethodTypeId } } }",
      "cost": 12.5
     },
     {
      "at": "nested",
-     "when": [
-      {
-       "field": "wanted[*]",
-       "op": "IN",
-       "values": [
-        "billToCustomer"
-       ]
-      }
-     ],
      "text": "billToCustomer { firstName lastName }",
      "cost": 2.2
     },
@@ -1130,7 +1099,7 @@
     "afterVariable": "after",
     "pageSize": {
      "budget": 850,
-     "costPerRecord": 8,
+     "costPerRecord": 9.5,
      "max": 100
     },
     "maxPages": 20000
@@ -1953,6 +1922,12 @@
    "statusesFull"
   ],
   "keepRecordFields": true,
+  "keepAlways": [
+   "billToCustomer",
+   "salesChannelEnumId",
+   "shipGroups",
+   "shipGroupsFull"
+  ],
   "keepWith": {
    "paymentPreferences": [
     "paymentPreferenceSlotsFull"

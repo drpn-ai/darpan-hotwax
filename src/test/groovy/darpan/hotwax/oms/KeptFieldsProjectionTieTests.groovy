@@ -43,7 +43,12 @@ class KeptFieldsProjectionTieTests {
         // S99-025 (OC224): each nested list travels with its full flag, as the raw payment rows with theirs.
         assertEquals([(OmsGqlQueries.RAW_PAYMENTS_FIELD): ["paymentPreferenceSlotsFull"] as Set, identifications: ["identificationsFull"] as Set,
                       shipGroups: ["shipGroupsFull"] as Set, notes: ["notesFull"] as Set, statuses: ["statusesFull"] as Set], ORDERS.companions)
-        assertEquals(["orderId", "paymentPreferences", "paymentPreferenceSlotsFull"] as Set,
+        // DAR-BE-453: and an order's basic facts, kept by the spec as alwaysKept, the ship groups with their flag.
+        assertEquals(OmsGqlQueries.BASIC_FACT_FIELDS as Set, ORDERS.alwaysKept)
+        assertEquals((["orderId", "paymentPreferences", "paymentPreferenceSlotsFull"] + OmsGqlQueries.BASIC_FACT_FIELDS + ["shipGroupsFull"]) as Set,
+                OmsGqlQueries.keepWithCompanions(["orderId", "paymentPreferences"] as Set))
+        // the read keeps what the spec says it keeps (less the flag it writes after its projection)
+        assertEquals(OmsKeptFieldsProjection.keptBy(ORDERS, ["orderId", "paymentPreferences"]) - ORDERS.appended,
                 OmsGqlQueries.keepWithCompanions(["orderId", "paymentPreferences"] as Set))
         // the exchange manifest a live order read lists at most
         assertEquals(OmsExtractSupport.EXCHANGE_MANIFEST_MAX_ENTRIES, ORDERS.exchangeManifestMax)
@@ -127,11 +132,12 @@ class KeptFieldsProjectionTieTests {
         Set<String> sharedExtras = OmsGqlQueries.SHARED_ORDER_FIELDS.findAll {
             OmsGqlQueries.HEADER_FIELDS.contains(it) && !OmsGqlQueries.ALWAYS_FIELDS.contains(it) } as Set<String>
         assertTrue(sharedExtras.size() <= 1, "the shared plan asks several header fields beyond the always-read ones: ${sharedExtras}")
-        String forward = selection(OmsGqlQueries.orderGrainPagePlan(["salesChannelEnumId", "currencyUomId", "productStoreId"] as LinkedHashSet<String>))
-        String backward = selection(OmsGqlQueries.orderGrainPagePlan(["productStoreId", "currencyUomId", "salesChannelEnumId"] as LinkedHashSet<String>))
+        // DAR-BE-453: salesChannelEnumId is always read now, so the example's third field is orderItemCount.
+        String forward = selection(OmsGqlQueries.orderGrainPagePlan(["orderItemCount", "currencyUomId", "productStoreId"] as LinkedHashSet<String>))
+        String backward = selection(OmsGqlQueries.orderGrainPagePlan(["productStoreId", "currencyUomId", "orderItemCount"] as LinkedHashSet<String>))
         String always = OmsGqlQueries.ALWAYS_FIELDS.join(" ")
-        assertTrue(forward.startsWith(always + " salesChannelEnumId currencyUomId productStoreId"), forward)
-        assertTrue(backward.startsWith(always + " productStoreId currencyUomId salesChannelEnumId"), backward)
+        assertTrue(forward.startsWith(always + " orderItemCount currencyUomId productStoreId"), forward)
+        assertTrue(backward.startsWith(always + " productStoreId currencyUomId orderItemCount"), backward)
     }
 
     private static Map paymentRead(Map plan) {

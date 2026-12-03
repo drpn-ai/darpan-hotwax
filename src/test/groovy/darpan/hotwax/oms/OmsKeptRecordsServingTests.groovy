@@ -32,9 +32,11 @@ class OmsKeptRecordsServingTests {
 
     @Test
     void aCopyLackingAFieldIsRefusedNamingIt() {
-        Map out = OmsKeptRecordsServing.project(null, request("OMS_GQL", [keptFields: BASE, sideFiles: [:]], BASE + ["salesChannelEnumId"]))
-        assertTrue((out.servingProblem as String).contains("salesChannelEnumId"))
-        assertEquals(["salesChannelEnumId"], out.missingFields)
+        // DAR-BE-453: a side asks an order's basic facts too, so the copy keeps them; it lacks only orderItemCount.
+        List<String> kept = BASE + OmsGqlQueries.BASIC_FACT_FIELDS + ["shipGroupsFull"]
+        Map out = OmsKeptRecordsServing.project(null, request("OMS_GQL", [keptFields: kept, sideFiles: [:]], BASE + ["orderItemCount"]))
+        assertTrue((out.servingProblem as String).contains("orderItemCount"), out.servingProblem as String)
+        assertEquals(["orderItemCount"], out.missingFields)
         assertTrue((OmsKeptRecordsServing.project(null, request("OMS_SOMETHING", [keptFields: BASE], BASE)).servingProblem as String)
                 .contains("no projection"))
     }

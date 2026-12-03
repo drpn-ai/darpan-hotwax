@@ -166,8 +166,9 @@ class DataDefinedOrderItemsServiceSmokeTests {
         assertTrue(((List) coded.errors).any { it.toString().contains("is not a data-defined endpoint") }, coded.errors?.toString())
         ec.message.clearErrors()
         Map badFilter = call([windowStart: "2026-10-01T00:00:00Z", windowEnd: "2026-10-02T00:00:00Z",
-                              sourceFilters: [[sequenceNum: 1, fieldExpression: "salesChannelEnumId", operator: "EXCLUDE_IN", filterValues: "POS"]]])
-        assertTrue(((List) badFilter.errors).any { it.toString().contains("cannot filter on [salesChannelEnumId]") }, badFilter.errors?.toString())
+                              sourceFilters: [[sequenceNum: 1, fieldExpression: "netsuiteOrderId", operator: "EXCLUDE_IN", filterValues: "NONE"]]])
+        // DAR-BE-453: a unit carries its order's salesChannelEnumId now, so the refused field is netsuiteOrderId.
+        assertTrue(((List) badFilter.errors).any { it.toString().contains("cannot filter on [netsuiteOrderId]") }, badFilter.errors?.toString())
         assertFalse(badFilter.dataAvailable as boolean)
         assertTrue(server.calls.isEmpty(), "nothing is asked of HotWax: ${server.calls}")
     }

@@ -19,8 +19,11 @@ class OmsKeptFieldsProjectionTests {
     @Test
     void eachExtractorTrimsToWhatItWasAskedPlusItsOwnFields() {
         // DAR-BE-318: the order read writes isExchangeOrder after its projection, so every projection keeps it, last
-        assertEquals(["orderId", "statusId", "isExchangeOrder"], OmsKeptFieldsProjection.keptBy(ORDERS, [" orderId", "statusId", "", "orderId"]) as List)
-        assertEquals(["orderId", "paymentPreferences", "paymentPreferenceSlotsFull", "isExchangeOrder"] as Set,
+        // DAR-BE-453: and an order's basic facts, the ship groups with their full flag, whatever it is asked
+        assertEquals(["orderId", "statusId", "billToCustomer", "salesChannelEnumId", "shipGroups", "shipGroupsFull", "isExchangeOrder"],
+                OmsKeptFieldsProjection.keptBy(ORDERS, [" orderId", "statusId", "", "orderId"]) as List)
+        assertEquals(["orderId", "paymentPreferences", "paymentPreferenceSlotsFull", "billToCustomer", "salesChannelEnumId", "shipGroups",
+                      "shipGroupsFull", "isExchangeOrder"] as Set,
                 OmsKeptFieldsProjection.keptBy(ORDERS, ["orderId", "paymentPreferences"]), "raw payment rows bring their slots-full flag")
         assertNull(OmsKeptFieldsProjection.keptBy(ORDERS, ["  "]), "an order read sent only blanks keeps whole records")
         assertNull(OmsKeptFieldsProjection.keptBy(ORDERS, null))
@@ -73,9 +76,9 @@ class OmsKeptFieldsProjectionTests {
     @Test
     void aSideNeedingAFieldTheCopyLacksIsNotServed() {
         Map copy = [keptFields: BASE]
-        Map keeps = problem(copy, side(BASE + ["salesChannelEnumId"]))
-        assertEquals(["salesChannelEnumId"] as Set, keeps.missing)
-        assertTrue((keeps.reason as String).contains("salesChannelEnumId"))
+        Map keeps = problem(copy, side(BASE + ["orderItemCount"]))
+        assertEquals(["orderItemCount"] as Set, keeps.missing)
+        assertTrue((keeps.reason as String).contains("orderItemCount"))
         assertEquals(["productStoreId"] as Set, problem(copy, side(BASE, ["productStoreId"])).missing, "a filter field")
         assertEquals(["orderDate"] as Set, problem([keptFields: BASE - ["orderDate"]], side(BASE - ["orderDate"])).missing,
                 "the window field")
@@ -123,8 +126,12 @@ class OmsKeptFieldsProjectionTests {
     /** A whole orders copy holds only what its records carry, and its read asked none of the payment shapers. */
     @Test
     void aWholeOrdersCopyServesOnlyFieldsItsRecordsCarry() {
-        Map whole = [keptFields: null, heldFields: BASE + ["paymentPreferences", "paymentMethodTypeIds", "paymentPreferenceSlotsFull"]]
+        Map whole = [keptFields: null, heldFields: BASE + ["paymentPreferences", "paymentMethodTypeIds", "paymentPreferenceSlotsFull"] +
+                OmsGqlQueries.BASIC_FACT_FIELDS + ["shipGroupsFull"]]
         assertNull(problem(whole, side(BASE)))
+        // DAR-BE-453: a copy read before every order carried its basic facts serves no side, which reads live until rebuilt.
+        Map older = [keptFields: null, heldFields: BASE + ["paymentPreferences", "paymentMethodTypeIds", "paymentPreferenceSlotsFull"]]
+        assertEquals((OmsGqlQueries.BASIC_FACT_FIELDS + ["shipGroupsFull"]) as Set, problem(older, side(BASE)).missing)
         assertNull(problem(whole, side(null, ["statusId"])), "a whole side filtering on a field the records carry")
         assertEquals(["paymentRefNums"] as Set, problem(whole, side(BASE + ["paymentRefNums"])).missing)
         assertEquals(["itemQuantity"] as Set, problem(whole, side(null, [], ["itemQuantity"])).missing,
@@ -132,7 +139,7 @@ class OmsKeptFieldsProjectionTests {
         Map shaping = problem(whole, side(BASE + ["paymentPreferences"]))
         assertNull(shaping.missing)
         assertTrue((shaping.reason as String).contains("paymentPreferences"))
-        assertEquals(BASE as Set, problem([keptFields: null, heldFields: null], side(BASE)).missing,
+        assertEquals((BASE + OmsGqlQueries.BASIC_FACT_FIELDS + ["shipGroupsFull"]) as Set, problem([keptFields: null, heldFields: null], side(BASE)).missing,
                 "a copy that recorded no fields holds none")
     }
 

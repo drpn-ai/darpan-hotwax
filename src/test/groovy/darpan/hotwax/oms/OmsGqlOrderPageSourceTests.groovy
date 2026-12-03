@@ -343,7 +343,8 @@ class OmsGqlOrderPageSourceTests {
 
     @Test
     void aFilterOnAFieldTheGraphqlUnitDoesNotCarryFailsTheExtract() {
-        ["salesChannelEnumId", "netsuiteOrderId"].each { String field ->
+        // DAR-BE-453: salesChannelEnumId is now read on every order, so a unit carries it; netsuiteOrderId still is not.
+        ["netsuiteOrderId"].each { String field ->
             ScriptedClient client = new ScriptedClient([])
             File out = File.createTempFile("gql-", ".json"); out.delete()
             Map result = run(client, out, null, [field], UNIT_OPTIONS)

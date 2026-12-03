@@ -404,12 +404,13 @@ class HotWaxRollingCopyParityTests {
         List<Map> before = []
         assertEquals([], ordersRun(before, "lack-before", conn, "RCP_OLACK").errors)
         assertEquals(0, before.size(), "served while the copy holds every field the side reads")
-        assertFalse(KeptCopyStore.manifest(DatasetRefreshSupport.datasetDir(ec, A, id)).keptFields.contains("salesChannelEnumId"))
+        assertFalse(KeptCopyStore.manifest(DatasetRefreshSupport.datasetDir(ec, A, id)).keptFields.contains("productStoreId"))
 
-        // the check now sets POS orders aside on this side
+        // the check now sets the POS store's orders aside on this side (DAR-BE-453: on the store, as every copy keeps the
+        // sales channel now)
         ec.entity.makeDataLoader().xmlText("""<entity-facade-xml type="seed">
             <darpan.rule.RuleSetCompareSourceFilter compareScopeId="RCP_OLACK" fileSide="FILE_1" sequenceNum="1"
-                fieldExpression="\$.records[*].salesChannelEnumId" operator="EXCLUDE_IN" filterValues="POS_SALES_CHANNEL" companyUserGroupId="${A}"/>
+                fieldExpression="\$.records[*].productStoreId" operator="EXCLUDE_IN" filterValues="POS_STORE" companyUserGroupId="${A}"/>
         </entity-facade-xml>""").dummyFks(true).load()
         try {
             def row = datasetRow(id)
@@ -418,17 +419,17 @@ class HotWaxRollingCopyParityTests {
             List<Map> lacking = []
             Map run = ordersRun(lacking, "lack-live", conn, "RCP_OLACK")
             assertEquals([], run.errors)
-            assertEquals(1, lacking.size(), "the side reads live: the copy lacks salesChannelEnumId")
+            assertEquals(1, lacking.size(), "the side reads live: the copy lacks productStoreId")
             // DAR-BE-318 (Task 17): a Spark side's Keep fields join its projection and go as keepRuleFields; no filters are sent
-            assertTrue((lacking[0].params.keepRecordFields as List).contains("salesChannelEnumId"), "a Keep field is kept (Ruling 3b2b-4)")
-            assertEquals(["isExchangeOrder", "salesChannelEnumId"], lacking[0].params.keepRuleFields)
+            assertTrue((lacking[0].params.keepRecordFields as List).contains("productStoreId"), "a Keep field is kept (Ruling 3b2b-4)")
+            assertEquals(["isExchangeOrder", "productStoreId"], lacking[0].params.keepRuleFields)
             assertTrue(json(new File(run.result.fileLocation as String)).records*.orderId.contains("O008"), "the read drops nothing")
             assertFalse(keptOrderIds(run).contains("O008"), "Spark Keep sets the POS order aside")
             assertTrue((datasetRow(id).nextReadDate as Timestamp).time <= System.currentTimeMillis(), "the dataset is due now")
 
             // the next scan's read keeps the field, and the side is served again: its filter sees the field
             assertEquals([], atCopyClock(0) { refresh(id, omsStub([])) }.errors)
-            assertTrue(KeptCopyStore.manifest(DatasetRefreshSupport.datasetDir(ec, A, id)).keptFields.contains("salesChannelEnumId"))
+            assertTrue(KeptCopyStore.manifest(DatasetRefreshSupport.datasetDir(ec, A, id)).keptFields.contains("productStoreId"))
             List<Map> after = []
             Map served = ordersRun(after, "lack-after", conn, "RCP_OLACK")
             assertEquals(0, after.size(), "served once the copy keeps the field")
@@ -847,7 +848,7 @@ class HotWaxRollingCopyParityTests {
                 order("O001", "2026-10-02T09:00:00Z"), order("O002", "2026-11-10T09:30:00Z"),
                 order("O003", "2026-11-10T22:00:00Z", [statusId: "ORDER_CANCELLED"]), order("O004", "2026-11-10T08:00:00Z"),
                 order("O005", "2026-11-10T08:00:01Z"), order("O006", "2026-11-10T11:00:00Z", exchange),
-                order("O007", "2026-11-10T13:15:00Z"), order("O008", "2026-11-10T15:45:00Z", [salesChannelEnumId: "POS_SALES_CHANNEL"]),
+                order("O007", "2026-11-10T13:15:00Z"), order("O008", "2026-11-10T15:45:00Z", [salesChannelEnumId: "POS_SALES_CHANNEL", productStoreId: "POS_STORE"]),
                 order("O009", "2026-11-10T18:00:00Z", exchange), order("O010", "2026-11-10T20:30:00Z"),
                 order("O011", "2026-11-11T00:10:00Z"), order("O012", "2026-11-11T03:00:00Z"), order("O013", "2026-11-11T07:59:59Z"),
                 order("O014", "2026-11-10T07:59:59Z"), order("O015", "2026-11-09T12:00:00Z", exchange),

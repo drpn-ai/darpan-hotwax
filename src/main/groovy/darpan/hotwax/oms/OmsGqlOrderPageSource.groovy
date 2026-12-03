@@ -92,8 +92,7 @@ class OmsGqlOrderPageSource {
                 List<String> unknown = unitKeepFieldsNotCarried((Collection<String>) ctx.keepRuleFields)
                 if (unknown) {
                     return failed("The OMS GraphQL order-items extract cannot keep on ${unknown}: its units do not carry " +
-                            "them (the shared orders read selects neither salesChannelEnumId nor netsuiteOrderId, to keep the page " +
-                            "lean).")
+                            "them (the shared orders read selects no netsuiteOrderId, to keep the page lean).")
                 }
                 // DAR-BE-129: the shared orders read's document, so a unit read and an order read share one read.
                 plan = OmsGqlQueries.sharedOrdersPlan()
@@ -373,7 +372,7 @@ class OmsGqlOrderPageSource {
     /** What a unit record carries: OmsOrderLineUnitSupport's unit fields plus the order header the filter view overlays. */
     static final Set<String> UNIT_FILTER_FIELDS = (["shopifyOrderId", "shopifyLineId", "unitOrdinal", "omsOrderId", "omsOrderName",
             "orderItemSeqId", "productId", "statusId", "unitState", "stateOrdinal", "omsOrderStatusId",
-            "facilityId", "orderId", "orderName", "externalId", "orderTypeId", "orderDate"]) as Set<String>
+            "facilityId", "orderId", "orderName", "externalId", "orderTypeId", "orderDate", "salesChannelEnumId"]) as Set<String>
 
     /** The Keep fields a unit cannot carry, from the unit or (Ruling 3b2b-10) copied from its order: refused, never ignored. */
     private static List<String> unitKeepFieldsNotCarried(Collection<String> keepRuleFields) {
