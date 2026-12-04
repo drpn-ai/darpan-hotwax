@@ -97,8 +97,10 @@ class OmsGqlOrdersDataDefinitionTests {
             [orderId: "EXC9", orderItemSeqId: "00001", externalId: "LX1", productId: "P_SKU_A", quantity: 1, statusId: "ITEM_APPROVED", shipGroupSeqId: "00001"],
             [orderId: "EXC9", orderItemSeqId: "00002", externalId: "LX2", productId: "P_SKU_B", quantity: "2.000000", statusId: "ITEM_APPROVED", shipGroupSeqId: "00001"],
     ]
-    static final List<Map> PRODUCTS = [[productId: "P_SKU_A", internalName: "SKU-A"], [productId: "P_SKU_B", internalName: "SKU-B"],
-                                       [productId: "P_NONAME", internalName: null]]
+    /** DAR-BE-454: P_NONAME is a digital good with no name: its type is still read, its SKU stays null. */
+    static final List<Map> PRODUCTS = [[productId: "P_SKU_A", internalName: "SKU-A", productTypeId: "FINISHED_GOOD"],
+                                       [productId: "P_SKU_B", internalName: "SKU-B", productTypeId: null],
+                                       [productId: "P_NONAME", internalName: null, productTypeId: "DIGITAL_GOOD"]]
 
     /** A HotWax moqui-gql stand-in that returns only what the document selects. */
     static class Server {
@@ -356,11 +358,14 @@ class OmsGqlOrdersDataDefinitionTests {
         Server dataServer = new Server()
         Map d = data(dataServer, window(keep))
         assertSame(coded(new Server(), keep), d, "keep orderItems")
+        assertTrue(dataServer.calls.findAll { it.op == "OmsProductNames" }.every { (it.query as String).contains("productTypeId") },
+                "DAR-BE-454: the one products read asks the type")
         Map<String, Map> byId = ((List<Map>) d.records).collectEntries { [(it.orderId): it] }
-        assertEquals([[orderItemSeqId: "00001", externalId: "L11", productId: "P_SKU_A", sku: "SKU-A", quantity: 1, statusId: "ITEM_COMPLETED"],
-                      [orderItemSeqId: "00002", externalId: "L12", productId: "P_SKU_B", sku: "SKU-B", quantity: 2, statusId: "ITEM_APPROVED"]],
+        assertEquals([[orderItemSeqId: "00001", externalId: "L11", productId: "P_SKU_A", sku: "SKU-A", productTypeId: "FINISHED_GOOD", quantity: 1, statusId: "ITEM_COMPLETED"],
+                      [orderItemSeqId: "00002", externalId: "L12", productId: "P_SKU_B", sku: "SKU-B", productTypeId: null, quantity: 2, statusId: "ITEM_APPROVED"]],
                 byId.O1.orderItems)
-        assertEquals([[orderItemSeqId: "00001", externalId: null, productId: "P_NONAME", sku: null, quantity: 3, statusId: "ITEM_CREATED"]], byId.O5.orderItems)
+        assertEquals([[orderItemSeqId: "00001", externalId: null, productId: "P_NONAME", sku: null, productTypeId: "DIGITAL_GOOD", quantity: 3, statusId: "ITEM_CREATED"]],
+                byId.O5.orderItems, "DAR-BE-454: a nameless product's type still reaches its line")
         assertEquals([], byId.O2.orderItems, "an order with no item has an empty list")
         Server lean = new Server()
         Map without = data(lean, window(BASE))

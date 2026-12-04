@@ -214,8 +214,9 @@ class OmsGqlOrderPageSourceTests {
         return [data: [facilities: [edges: facilityIds.collect { [node: [facilityId: it, facilityName: "Store " + it]] }, pageInfo: [hasNextPage: false, endCursor: null]]]]
     }
 
-    private static Map productsPage(List<String> productIds) {
-        return [data: [products: [edges: productIds.collect { [node: [productId: it, internalName: "SKU-" + it]] }, pageInfo: [hasNextPage: false, endCursor: null]]]]
+    private static Map productsPage(List<String> productIds, Map<String, String> types = [:]) {
+        return [data: [products: [edges: productIds.collect { [node: [productId: it, internalName: "SKU-" + it, productTypeId: types[it]]] },
+                                  pageInfo: [hasNextPage: false, endCursor: null]]]]
     }
 
     private static Map item(String orderId, String seq, String group, String status = "ITEM_COMPLETED", int quantity = 1) {
@@ -600,23 +601,30 @@ class OmsGqlOrderPageSourceTests {
     /**
      * DAR-BE-368: asked for orderItems, each order carries its items in item order with the Shopify line id, SKU, quantity
      * and status; an order HotWax returned no item for carries none. Not asked, no item is read.
+     * DAR-BE-454: and each item's product type (DIGITAL_GOOD for an eGC or warranty), from the same one products read
+     * that gives the SKU.
      */
     @Test
-    void orderItemsCarriesEachItemWithItsShopifyLineSkuQuantityAndStatus() {
+    void orderItemsCarriesEachItemWithItsShopifyLineSkuQuantityStatusAndType() {
         OmsGqlLookupCache.reset()
         ScriptedClient client = new ScriptedClient([
                 ordersPage([order("M1"), order("M2")], false),
                 assocsPage([]),
                 itemsPage([item("M1", "00102", "00001", "ITEM_CANCELLED", 2), item("M1", "00101", "00001")]),
-                productsPage(["P00101", "P00102"])])
+                productsPage(["P00101", "P00102"], [P00101: "FINISHED_GOOD", P00102: "DIGITAL_GOOD"])])
         File out = File.createTempFile("gql-", ".json")
         try {
             Map result = run(client, out, ["orderId", "externalId", "orderItems"])
             assertEquals([], result.errors)
             assertEquals("orderId:M1,M2", ((Map) client.calls[2].variables).q)
+            assertEquals(4, client.calls.size(), "orders, assocs, one items read, one products read: the type rides the SKU's read")
+            assertTrue(client.calls[3].document.contains("productTypeId"), "the products read asks the type")
+            assertEquals(OmsGqlQueries.PRODUCT_NAMES_RESERVATION, client.calls[3].reservation, "sized for its three scalars")
             List<Map> records = (List<Map>) (new JsonSlurper().parse(out) as Map).records
-            assertEquals([[orderItemSeqId: "00101", externalId: "L00101", productId: "P00101", sku: "SKU-P00101", quantity: 1, statusId: "ITEM_COMPLETED"],
-                          [orderItemSeqId: "00102", externalId: "L00102", productId: "P00102", sku: "SKU-P00102", quantity: 2, statusId: "ITEM_CANCELLED"]],
+            assertEquals([[orderItemSeqId: "00101", externalId: "L00101", productId: "P00101", sku: "SKU-P00101", productTypeId: "FINISHED_GOOD",
+                           quantity: 1, statusId: "ITEM_COMPLETED"],
+                          [orderItemSeqId: "00102", externalId: "L00102", productId: "P00102", sku: "SKU-P00102", productTypeId: "DIGITAL_GOOD",
+                           quantity: 2, statusId: "ITEM_CANCELLED"]],
                     records[0].orderItems)
             assertEquals([], records[1].orderItems)
         } finally {

@@ -246,7 +246,7 @@
   {
    "id": "products",
    "kind": "query",
-   "document": "query OmsProductNames($q: String, $first: Int, $after: String) {\n  products(query: $q, first: $first, after: $after) {\n    edges { node { productId internalName } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsProductNames($q: String, $first: Int, $after: String) {\n  products(query: $q, first: $first, after: $after) {\n    edges { node { productId internalName productTypeId } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "products",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -267,7 +267,7 @@
     "afterVariable": "after",
     "pageSize": 100
    },
-   "reservation": 350
+   "reservation": 450
   },
   {
    "id": "itemSku",
@@ -1395,7 +1395,7 @@
   {
    "id": "orderItemProducts",
    "kind": "query",
-   "document": "query OmsProductNames($q: String, $first: Int, $after: String) {\n  products(query: $q, first: $first, after: $after) {\n    edges { node { productId internalName } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsProductNames($q: String, $first: Int, $after: String) {\n  products(query: $q, first: $first, after: $after) {\n    edges { node { productId internalName productTypeId } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "products",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -1415,7 +1415,7 @@
     "afterVariable": "after",
     "pageSize": 100
    },
-   "reservation": 350
+   "reservation": 450
   },
   {
    "id": "orderItemSku",
@@ -1429,7 +1429,8 @@
     }
    ],
    "copy": {
-    "sku": "internalName"
+    "sku": "internalName",
+    "productTypeId": "productTypeId"
    }
   },
   {
@@ -1456,6 +1457,7 @@
     "externalId",
     "productId",
     "sku",
+    "productTypeId",
     "quantity",
     "statusId"
    ]
@@ -3372,7 +3374,7 @@
   {
    "id": "productNames",
    "kind": "query",
-   "document": "query OmsProductNames($q: String, $first: Int, $after: String) {\n  products(query: $q, first: $first, after: $after) {\n    edges { node { productId internalName } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsProductNames($q: String, $first: Int, $after: String) {\n  products(query: $q, first: $first, after: $after) {\n    edges { node { productId internalName productTypeId } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "products",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -3394,7 +3396,7 @@
     "pageSize": 100,
     "maxPages": 20000
    },
-   "reservation": 350
+   "reservation": 450
   },
   {
    "id": "productNetsuiteIds",

@@ -397,20 +397,22 @@ class OmsGqlOrderPageSource {
     /**
      * DAR-BE-368: each order's items in item order, each with its Shopify line id, SKU, quantity and status. The items and
      * their SKUs are read by id once per page, as the unit read reads them; an order HotWax returned no item for has none.
+     * DAR-BE-454: and its product's productTypeId (DIGITAL_GOOD for an eGC or warranty, which HotWax completes on its own
+     * while Shopify leaves it unfulfilled), from the same products read as the SKU.
      */
     private static void attachOrderItems(OmsGqlClient client, List<Map> orders, List<String> orderIds, Map pagination) {
         if (!orderIds) return
-        Map read = unitItemsWithSkus(client, orderIds, pagination)
-        List<Map> items = (List<Map>) read.items
-        Map<String, Object> skus = (Map<String, Object>) read.skus
+        List<Map> items = unitItems(client, orderIds, pagination)
+        Map<String, Object> products = OmsGqlReturnsPageSource.products(client, items.collect { it.productId as String }, pagination)
         Map<String, List<Map>> byOrder = items.groupBy { it.orderId as String }
         for (Map order : orders) {
             order.put(OmsGqlQueries.ORDER_ITEMS_FIELD, (byOrder[order.orderId as String] ?: [])
                     .sort { it.orderItemSeqId as String }
                     .collect { Map item ->
                         // get, not [ ]: a null String key makes Groovy's subscript a property lookup, which throws.
+                        Map product = (Map) products.get(item.productId)
                         [orderItemSeqId: item.orderItemSeqId, externalId: item.externalId, productId: item.productId,
-                         sku: skus.get(item.productId), quantity: item.quantity, statusId: item.statusId]
+                         sku: product?.internalName, productTypeId: product?.productTypeId, quantity: item.quantity, statusId: item.statusId]
                     })
         }
     }
@@ -441,9 +443,8 @@ class OmsGqlOrderPageSource {
      * finding.
      */
     private static void attachItemsToShipGroups(OmsGqlClient client, List<Map> orders, List<String> orderIds, Map pagination) {
-        Map read = unitItemsWithSkus(client, orderIds, pagination)
-        List<Map> items = (List<Map>) read.items
-        Map<String, Object> skus = (Map<String, Object>) read.skus
+        List<Map> items = unitItems(client, orderIds, pagination)
+        Map<String, Object> skus = OmsGqlReturnsPageSource.productNames(client, items.collect { it.productId as String }, pagination)
         List<String> facilityIds = orders.collectMany { Map o -> ((o.shipGroups instanceof List) ? (List<Map>) o.shipGroups : [])
                 .collect { it?.facilityId as String } }
         Map<String, Object> facilityNames = OmsGqlLookupCache.lookup(client, OmsGqlLookupCache.FACILITY_NAME, facilityIds) { List<String> ids ->
@@ -475,11 +476,10 @@ class OmsGqlOrderPageSource {
         }
     }
 
-    /** These orders' items, read by id, and their SKUs (product internalName), read once per page: the unit read and orderItems. */
-    private static Map unitItemsWithSkus(OmsGqlClient client, List<String> orderIds, Map pagination) {
-        List<Map> items = OmsGqlReturnsPageSource.fetchByIds(client, OmsGqlQueries.unitOrderItemsDocument(), "orderItems", "orderId",
+    /** These orders' items, read by id: the unit read and orderItems. */
+    private static List<Map> unitItems(OmsGqlClient client, List<String> orderIds, Map pagination) {
+        return OmsGqlReturnsPageSource.fetchByIds(client, OmsGqlQueries.unitOrderItemsDocument(), "orderItems", "orderId",
                 orderIds, OmsGqlQueries.ORDER_ITEMS_ID_CHUNK, OmsGqlQueries.ORDER_ITEMS_PAGE_SIZE, OmsGqlQueries.UNIT_ITEMS_RESERVATION, pagination)
-        return [items: items, skus: OmsGqlReturnsPageSource.productNames(client, items.collect { it.productId as String }, pagination)]
     }
 
     /** The EXCHANGE assocs from these orders, or (`toOrders`, DAR-BE-300) the ones pointing at them. */

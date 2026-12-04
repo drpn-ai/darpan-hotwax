@@ -17,6 +17,7 @@ class OmsGqlLookupCache {
     static final long NAME_TTL_MILLIS = 6 * 3_600_000L
     static final long ID_TTL_MILLIS = 15 * 60_000L
 
+    /** A product's name and (DAR-BE-454) type, one entry per product: [internalName, productTypeId]. */
     static final String PRODUCT_NAME = "productName"
     static final String PRODUCT_NETSUITE_ID = "productNetsuiteId"
     static final String FACILITY_NAME = "facilityName"

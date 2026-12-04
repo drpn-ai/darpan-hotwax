@@ -355,6 +355,8 @@ class OmsGqlQueries {
     static final int ORDER_STATUSES_RESERVATION = 150 // 100 + 50 x 1, three scalar fields (live RAILS 2026-10-22)
     static final int PRODUCTS_ID_CHUNK = 100
     static final int PRODUCTS_RESERVATION = 350      // 100 + 100 x 2
+    /** DAR-BE-454: the product names read also asks productTypeId (an eGC or warranty is DIGITAL_GOOD): 100 + 100 x 3. */
+    static final int PRODUCT_NAMES_RESERVATION = 450
     /**
      * DAR-BE-446. The customers orderless returns are from, by party id. HotWax answers a party once per role (up to 7), so
      * the CUSTOMER role alone: one row a party (16 of 16 probed on gorjana 2026-12-02, its placeholder accounts included).
@@ -607,10 +609,11 @@ class OmsGqlQueries {
 }'''
     }
 
+    /** A product's SKU (internalName) and, DAR-BE-454, its type, read together so an order line's type costs no extra call. */
     static String productNamesDocument() {
         return '''query OmsProductNames($q: String, $first: Int, $after: String) {
   products(query: $q, first: $first, after: $after) {
-    edges { node { productId internalName } }
+    edges { node { productId internalName productTypeId } }
     pageInfo { hasNextPage endCursor }
   }
 }'''

@@ -429,10 +429,21 @@ class OmsGqlReturnsPageSource {
 
     /** DAR-BE-129: product id -> internalName (the SKU), cached per read scope. Shared with the order-items read. */
     static Map<String, Object> productNames(OmsGqlClient client, List<String> productIds, Map pagination) {
+        return products(client, productIds, pagination).findAll { k, v -> ((Map) v).internalName }
+                .collectEntries { k, v -> [(k): ((Map) v).internalName] } as Map<String, Object>
+    }
+
+    /**
+     * DAR-BE-454: product id -> [internalName, productTypeId], from one cached read: the SKU and the type (DIGITAL_GOOD for
+     * an eGC or warranty) never cost two calls. A product HotWax gave neither for is absent.
+     */
+    static Map<String, Object> products(OmsGqlClient client, List<String> productIds, Map pagination) {
         return OmsGqlLookupCache.lookup(client, OmsGqlLookupCache.PRODUCT_NAME, productIds) { List<String> ids ->
             fetchByIds(client, OmsGqlQueries.productNamesDocument(), "products", "productId", ids,
-                    OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCTS_RESERVATION, pagination)
-                    .findAll { it.internalName }.collectEntries { Map n -> [(n.productId as String): n.internalName as String] }
+                    OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCTS_ID_CHUNK, OmsGqlQueries.PRODUCT_NAMES_RESERVATION, pagination)
+                    .findAll { it.internalName || it.productTypeId }
+                    .collectEntries { Map n -> [(n.productId as String): [internalName: (n.internalName ?: null) as String,
+                                                                         productTypeId: (n.productTypeId ?: null) as String]] }
         }
     }
 
