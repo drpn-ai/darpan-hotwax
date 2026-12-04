@@ -43,7 +43,14 @@ class OmsGqlClient {
     static final Set<Integer> RETRYABLE_STATUS_CODES = [429, 502, 503, 504] as Set
     static final int DEFAULT_MAX_PAGE_ATTEMPTS = 5
     static final int DEFAULT_PAGE_RETRY_BACKOFF_MILLIS = 5000
-    static final Set<String> TRANSIENT_CODES = RETRYABLE_STATUS_CODES.collect { "HTTP_${it}".toString() } as Set<String>
+    /**
+     * DRP-199: HotWax now and then answers an unchanged query with HTTP 400 "No definition found for entity-name [...]"
+     * (prod, 9 in 20 days, any document; the same query asked again succeeds). HotWax's GraphQL is final, so this one
+     * answer is asked again like a timeout; any other 400 is a real rejection and fails at once.
+     */
+    static final String ENTITY_DEFINITION_MISSING = "ENTITY_DEFINITION_MISSING"
+    static final Set<String> TRANSIENT_CODES = (RETRYABLE_STATUS_CODES.collect { "HTTP_${it}".toString() } +
+            ENTITY_DEFINITION_MISSING) as Set<String>
 
     private static final Logger logger = LoggerFactory.getLogger(OmsGqlClient.class)
 
@@ -204,7 +211,9 @@ class OmsGqlClient {
         }
         // An EMPTY list is success: moqui-gql answers every successful query with "errors": [].
         if (body.errors != null && !(body.errors instanceof List)) {
-            throw new OmsGqlException("REST_REJECTED", "HTTP ${status}: ${body.errors}")
+            String code = status == 400 && body.errors.toString().contains("No definition found for entity-name") ?
+                    ENTITY_DEFINITION_MISSING : "REST_REJECTED"
+            throw new OmsGqlException(code, "HTTP ${status}: ${body.errors}")
         }
         if (status < 200 || status >= 300) throw new OmsGqlException("HTTP_${status}", "HTTP ${status} with no error body")
         return [data: body.data, errors: [], extensions: body.extensions]

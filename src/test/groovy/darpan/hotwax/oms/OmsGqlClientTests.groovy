@@ -227,6 +227,30 @@ class OmsGqlClientTests {
         assertEquals(3, c.callCount)
     }
 
+    // DRP-199: HotWax now and then answers an unchanged query with this 400 and the same query asked again succeeds
+    // (prod, 9 in 20 days: Malbon RS_100714 2026-12-04 call #1; one read's call #144 after 143 good ones).
+    private static final Map MISSING_ENTITY_DEFINITION = [statusCode: 400,
+            body: [errorCode: 400, errors: "No definition found for entity-name [co.hotwax.shipment.OrderPicklist]\n"]]
+
+    @Test
+    void aMissingEntityDefinitionAnswerIsAskedAgainAndTheReadGoesOn() {
+        List<Long> slept = []
+        OmsGqlClient c = scripted([MISSING_ENTITY_DEFINITION, [body: okBody([orders: [edges: []]])]], slept)
+        assertEquals([edges: []], ((Map) c.execute("query { orders { edges { node { orderId } } } }", null, 400).data).orders)
+        assertEquals(2, c.callCount)
+        assertTrue(slept.contains((long) OmsGqlClient.DEFAULT_PAGE_RETRY_BACKOFF_MILLIS), "backs off before asking again: ${slept}")
+    }
+
+    @Test
+    void aMissingEntityDefinitionAnswerThatKeepsComingFailsClosedAfterItsAttempts() {
+        List<Long> slept = []
+        OmsGqlClient c = scripted([MISSING_ENTITY_DEFINITION], slept, CONFIG + [maxPageAttempts: 3, retryBackoffMillis: 10])
+        OmsGqlException e = assertThrows(OmsGqlException) { c.execute("query { orders { edges { node { orderId } } } }", null, 400) }
+        assertEquals("TRANSIENT", e.code)
+        assertTrue(e.message.contains("No definition found for entity-name"), e.message)
+        assertEquals(3, c.callCount)
+    }
+
     @Test
     void aPageThatKeepsFailingFailsClosedAfterItsAttempts() {
         List<Long> slept = []
