@@ -1003,6 +1003,14 @@ class OmsExtractSupport {
     }
 
     /**
+     * DAR-BE-454. The fields a side's records keep (keepRecordFields): with withOrderItems on, each order's items too, so a
+     * run's projection does not trim the lines it just read (DK run 104233). No projection (null) stays whole.
+     */
+    static List<String> keptFieldsWithOptions(Object keepRecordFields, Object withOrderItems) {
+        return keepRecordFields instanceof List ? readFieldsWithOptions(keepRecordFields, withOrderItems) : null
+    }
+
+    /**
      * DAR-BE-205. The extract options of an orders read. A conclusion lookup asks for orders by id and must answer for
      * every id it names, exchange orders included: the exchange exclusion keeps exchanges out of a sales-order
      * COMPARISON, and a lookup compares nothing. Any other read by key (an audit re-check, a side read by the other side's

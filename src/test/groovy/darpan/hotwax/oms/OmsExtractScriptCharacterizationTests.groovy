@@ -274,6 +274,31 @@ class OmsExtractScriptCharacterizationTests {
         assertEquals(["G2"], ((List<Map>) JSON.parseText(fileAt(result.exchangeManifestFileLocation as String)).manifest)*.omsOrderId)
     }
 
+    /**
+     * DAR-BE-454 (DK run 104233, 2026-12-04): a run sends its projection (keepRecordFields). A side that turns on
+     * withOrderItems keeps each order's items through it, so a run record lists HotWax's lines; they were read, then trimmed.
+     */
+    @Test
+    void gqlOrdersKeepsTheItemsThroughARunsProjectionWhenTheSideReadsThem() {
+        String out = freshOut()
+        serveGql(out, [], [
+                orders         : { Map v -> conn([gqlOrder("G1")]) },
+                orderItemAssocs: { Map v -> conn([]) },
+                orderItems     : { Map v -> conn([[orderId: "G1", orderItemSeqId: "00101", externalId: "L1", productId: "P1", quantity: 1,
+                                                   statusId: "ITEM_COMPLETED"]]) },
+                products       : { Map v -> conn([[productId: "P1", internalName: "EGC-25", productTypeId: "DIGITAL_GOOD"]]) },
+        ])
+
+        Map result = extract("HotWaxOmsGqlOrders", baseParams(out) + [keepRecordFields: ["isCompleted"], readFields: ["isCompleted"],
+                                                                      withOrderItems  : true])
+
+        assertEquals([], result.errors, result.toString())
+        Map order = records(result)[0]
+        assertEquals([["EGC-25", "DIGITAL_GOOD", "ITEM_COMPLETED"]],
+                ((List<Map>) order.orderItems).collect { [it.sku, it.productTypeId, it.statusId] }, order.toString())
+        assertFalse(order.containsKey("grandTotal"), "the projection still trims what no one asked for")
+    }
+
     /** DAR-BE-318 (Task 17, Ruling 3b2b-10): a unit carries the order fields its Keep reads; the read writes no side file. */
     @Test
     void gqlOrderItemsCarriesTheOrdersKeepFieldsAndWritesNoSideFile() {

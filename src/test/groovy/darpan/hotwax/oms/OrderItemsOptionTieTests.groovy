@@ -49,5 +49,10 @@ class OrderItemsOptionTieTests {
         assertEquals(["orderItems"], OmsExtractSupport.readFieldsWithOptions(["orderItems"], true), "asked once")
         assertEquals(["isCompleted"], OmsExtractSupport.readFieldsWithOptions(["isCompleted"], false))
         assertNull(OmsExtractSupport.readFieldsWithOptions(null, null), "off and nothing asked: the read is as before")
+
+        // DAR-BE-454: what the records keep follows the read; no projection stays whole, never a projection of the items alone.
+        assertEquals(["isCompleted", "orderItems"], OmsExtractSupport.keptFieldsWithOptions(["isCompleted"], true))
+        assertEquals(["isCompleted"], OmsExtractSupport.keptFieldsWithOptions(["isCompleted"], false))
+        assertNull(OmsExtractSupport.keptFieldsWithOptions(null, true), "no projection keeps the whole record")
     }
 }

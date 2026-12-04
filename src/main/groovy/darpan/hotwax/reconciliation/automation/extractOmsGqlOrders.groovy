@@ -21,7 +21,8 @@ OmsScriptServiceSupport.runExtract(ec, context, [
             // DAR-BE-318: no source filters; the fields the side's Keep reads (keepRuleFields) are read, and Keep runs in
             // Spark over the file. DAR-BE-205: a conclusion lookup answers for every order it names, exchanges included.
             OmsExtractSupport.extractOrdersToFile(a.sourceConfig, windowStart, windowEnd, a.workFile,
-                    a.keepRecordFields, a.pageProgressListener, (keepRuleFields instanceof List) ? (List) keepRuleFields : null,
+                    // DAR-BE-454: a side that reads each order's items keeps them through its projection.
+                    OmsExtractSupport.keptFieldsWithOptions(a.keepRecordFields, context.withOrderItems), a.pageProgressListener, (keepRuleFields instanceof List) ? (List) keepRuleFields : null,
                     // DAR-BE-345: a side that keeps exchange orders re-reads them by key flagged, as its window read
                     OmsExtractSupport.lookupExtractOptions(context.lookupKeys, context.conclusionLookup, context.keepExchangeOrders),
                     OmsGqlOrderPageSource.fetcher(new OmsGqlClient(OmsExtractSupport.toPlainMap(a.sourceConfig)),
