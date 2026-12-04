@@ -20,6 +20,10 @@
         <field name="readTimeoutSeconds" type="number-integer" default="60"/>
         <field name="isActive" type="text-indicator" default="'Y'"/>
         <field name="canReadOrders" type="text-indicator" default="'Y'"/>
+        <field name="changedReadLookbackDays" type="number-integer" default="7"><description>DAR-BE-455: when this HotWax
+            cannot say which orders changed (no orderStatusTimeline in its GraphQL), an audit window's read starts this many
+            days before its usual recent start, on both sides, by order date. Blank, zero or negative reads as 7 (rows saved
+            before the field existed are blank).</description></field>
         <field name="isArchived" type="text-indicator"><description>DAR-BE-420: Y = in the bin (deleted, restorable
             until retention's CONNECTION_BIN window ends). Null/N = live.</description></field>
         <field name="archivedDate" type="date-time"><description>DAR-BE-420: when it was binned; only the bin writes it,

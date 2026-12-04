@@ -40,6 +40,7 @@
                 <parameter name="readTimeoutSeconds" type="Integer"/>
                 <parameter name="isActive"/>
                 <parameter name="canReadOrders" type="Boolean"/>
+                <parameter name="changedReadLookbackDays" type="Integer"/>
                 <parameter name="createdDate"/>
                 <parameter name="lastUpdatedDate"/>
                 <parameter name="isShared" type="Boolean"/>
@@ -75,6 +76,9 @@
             <parameter name="readTimeoutSeconds" type="Integer" default-value="60"/>
             <parameter name="isActive" type="Boolean" default-value="true"/>
             <parameter name="canReadOrders" type="Boolean" default-value="true"/>
+            <parameter name="changedReadLookbackDays" type="Integer"><description>DAR-BE-455: 1 to 31. When this HotWax cannot say
+                which orders changed (no orderStatusTimeline), an audit window reads this many days before its usual start
+                instead. Left out, the stored value is kept (7 when none).</description></parameter>
         </in-parameters>
         <out-parameters>
             <parameter name="ok" type="Boolean"/>
@@ -100,6 +104,7 @@
                 <parameter name="readTimeoutSeconds" type="Integer"/>
                 <parameter name="isActive"/>
                 <parameter name="canReadOrders" type="Boolean"/>
+                <parameter name="changedReadLookbackDays" type="Integer"/>
                 <parameter name="createdDate"/>
                 <parameter name="lastUpdatedDate"/>
                 <parameter name="isShared" type="Boolean"/>

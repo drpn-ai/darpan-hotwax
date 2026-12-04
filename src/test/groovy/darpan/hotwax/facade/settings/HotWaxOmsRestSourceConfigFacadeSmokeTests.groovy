@@ -667,6 +667,42 @@ class HotWaxOmsRestSourceConfigFacadeSmokeTests {
         }
     }
 
+    /**
+     * DAR-BE-455. The look-back an audit reads when this HotWax cannot say what changed is data on the connection: saved when
+     * sent (1 to 31), kept when an edit leaves it out (the connection form does not send it), and answered as 7 for a row
+     * that has none (prod's rows predate the field).
+     */
+    @Test
+    void theChangedReadLookbackIsSavedKeptAndReadAsSevenWhenBlank() {
+        ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, GORJANA)
+        Map base = [omsRestSourceConfigId: "GORJANA_LOOKBACK", description: "Look-back", baseUrl: "https://lookback.hotwax.io",
+                    authType: "NONE", timeZone: "UTC", isActive: true]
+        Map created = saveFacade(base + [changedReadLookbackDays: 10])
+        assertTrue((Boolean) created.ok, created.errors?.toString())
+        assertEquals(10, findOne("GORJANA_LOOKBACK").changedReadLookbackDays as Integer)
+        assertEquals(10, ((Map) created.savedOmsRestSourceConfig).changedReadLookbackDays)
+
+        Map edited = saveFacade(base + [description: "Look-back, renamed"])
+        assertTrue((Boolean) edited.ok, edited.errors?.toString())
+        assertEquals(10, findOne("GORJANA_LOOKBACK").changedReadLookbackDays as Integer, "an edit that leaves it out keeps it")
+        assertEquals(10, ((Map) edited.savedOmsRestSourceConfig).changedReadLookbackDays)
+
+        [0, 32, -1].each { int days ->
+            ec.message.clearErrors()
+            Map refused = saveFacade(base + [changedReadLookbackDays: days])
+            assertFalse((Boolean) refused.ok, "${days}")
+            assertTrue(refused.errors.toString().contains("1 to 31 days"), refused.errors.toString())
+        }
+        ec.message.clearErrors()
+        assertEquals(10, findOne("GORJANA_LOOKBACK").changedReadLookbackDays as Integer, "a refused save changes nothing")
+
+        def row = findOne("GORJANA_LOOKBACK")
+        row.set("changedReadLookbackDays", null)
+        row.update()
+        Map listed = (Map) ((List) listFacade([:]).omsRestSourceConfigs).find { it.omsRestSourceConfigId == idOf("GORJANA_LOOKBACK") }
+        assertEquals(7, listed?.changedReadLookbackDays, "a row with none reads as 7")
+    }
+
     private Map<String, Object> listFacade(Map<String, Object> parameters) {
         return (Map<String, Object>) ec.service.sync()
             .name("facade.HotWaxOmsFacadeServices.list#HotWaxOmsRestSourceConfigs")

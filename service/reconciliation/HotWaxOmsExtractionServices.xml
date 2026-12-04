@@ -465,6 +465,35 @@
         </out-parameters>
     </service>
 
+    <service verb="check" noun="HotWaxOmsChangedRead" type="script" transaction="ignore"
+            allow-remote="false" authenticate="true"
+            location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/reconciliation/lookup/checkOmsChangedRead.groovy">
+        <description>DAR-BE-455. Whether this HotWax connection can say which orders changed (the GraphQL root
+            orderStatusTimeline, which DAR-BE-356's changed read asks): one status-timeline row from the last minute. An
+            audit asks it before its morning read (SourceSystemConnector.changedReadSupportServiceName). canReadChanged is
+            false only when GraphQL answers that orderStatusTimeline is undefined (older HotWax builds: New Era Caps); the
+            audit then reads lookbackDays more days by order date instead. Any other failure answers ok=false and no
+            canReadChanged, never a guess.</description>
+        <implements service="reconciliation.SourceConnectorContractServices.define#SourceChangedReadSupport"/>
+        <in-parameters>
+            <parameter name="omsRestSourceConfigId" required="true"/>
+            <parameter name="systemEnumId"><description>The endpoint the audit reads (OMS_GQL or OMS_ORDER_ITEMS_GQL), whose
+                enablement is checked; OMS_GQL when blank.</description></parameter>
+            <parameter name="companyUserGroupId">
+                <description>Trusted run owner tenant; when present, config access is checked against it
+                    instead of a user-session active tenant.</description>
+            </parameter>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="ok" type="Boolean"/>
+            <parameter name="canReadChanged" type="Boolean"><description>Null when ok is false.</description></parameter>
+            <parameter name="lookbackDays" type="Integer"><description>The connection's changedReadLookbackDays; 7 when it is
+                blank, zero or negative.</description></parameter>
+            <parameter name="reason"/>
+            <parameter name="errors" type="List"/>
+        </out-parameters>
+    </service>
+
     <service verb="read" noun="HotWaxOmsChangedOrderIds" type="script" transaction="ignore"
             allow-remote="false" authenticate="true"
             location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/reconciliation/lookup/readOmsChangedOrderIds.groovy">
