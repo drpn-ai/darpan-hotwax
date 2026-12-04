@@ -146,6 +146,24 @@
         </out-parameters>
     </service>
 
+    <service verb="set" noun="HotWaxOmsChangedReadLookback" type="script" allow-remote="true" authenticate="true"
+            location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/facade/settings/setOmsChangedReadLookback.groovy">
+        <description>DAR-BE-455: how many days further back an audit reads this HotWax connection, by order date, when it cannot
+            say which orders changed (no orderStatusTimeline). Writes that one field only, so it carries no credential and is on
+            the CLI; gated as save#HotWaxOmsRestSourceConfig is (run access, a connection the active tenant owns or was
+            granted). Answers the stored value.</description>
+        <in-parameters>
+            <parameter name="omsRestSourceConfigId" required="true"/>
+            <parameter name="changedReadLookbackDays" type="Integer"><description>1 to 31; anything else (or none) is refused in words.</description></parameter>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="ok" type="Boolean"/>
+            <parameter name="messages" type="List"/>
+            <parameter name="errors" type="List"/>
+            <parameter name="changedReadLookbackDays" type="Integer"><description>The stored value; blank when refused.</description></parameter>
+        </out-parameters>
+    </service>
+
     <service verb="probe" noun="HotWaxOmsConnection" type="script" allow-remote="false" authenticate="true"
             location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/facade/settings/probeOmsRestSourceConnection.groovy">
         <description>Connection diagnostics for a saved OMS source config: one orders(first: 1) GraphQL query.
