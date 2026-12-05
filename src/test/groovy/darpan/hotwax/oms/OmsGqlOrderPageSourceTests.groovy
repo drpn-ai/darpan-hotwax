@@ -139,6 +139,80 @@ class OmsGqlOrderPageSourceTests {
         } finally { out.delete() }
     }
 
+    // ---- DRP-181: a parallel read's pages reach the extract's consumer, and its progress listener, on the calling thread ----
+
+    /** Answers each day slice (or each chunk of keys) with one order, on whatever pool thread asks. */
+    private static OmsGqlClient perSliceClient() {
+        return new OmsGqlClient(CONFIG, { String u, Map h, String b -> [statusCode: 200, body: "{}"] }) {
+            @Override
+            Map execute(String document, Map variables, int reservation) {
+                if (document.contains("orderItemAssocs")) return [data: assocsPage([]).data]
+                String q = variables.q as String
+                def day = q =~ /orderDate:>=(\S+)/
+                String id = day.find() ? "O" + day[0][1].take(10) : "K" + (q =~ /orderId:K(\d+)/)[0][1]
+                return [data: ordersPage([order(id)], false).data]
+            }
+        }
+    }
+
+    /**
+     * The calling thread carries the run's user and tenant; a pool thread carries neither, so a heartbeat or cancel check
+     * from one failed authz (prod run 103760 was called stuck while it read).
+     */
+    @Test
+    void aParallelWindowReadReportsProgressOnTheCallingThread() {
+        List<Thread> listened = Collections.synchronizedList([])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            Map result = OmsExtractSupport.extractOrdersToFile(CONFIG, "2026-09-17T07:00:00Z", "2026-09-24T07:00:00Z",
+                    out, KEEP, { Object n -> listened.add(Thread.currentThread()) }, null, null, OmsGqlOrderPageSource.fetcher(perSliceClient()))
+            assertEquals([], result.errors)
+            assertEquals(7, result.recordCount)
+            assertEquals(7, listened.size())
+            assertEquals([Thread.currentThread()] as Set, listened as Set)
+        } finally { out.delete() }
+    }
+
+    @Test
+    void aParallelKeyReadReportsProgressOnTheCallingThread() {
+        List<String> keys = (1..(OmsGqlQueries.LOOKUP_KEYS_CHUNK * 2 + 1)).collect { "K${it}".toString() }
+        List<Thread> listened = Collections.synchronizedList([])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            Map result = OmsExtractSupport.extractOrdersToFile(CONFIG, FROM, THRU, out, KEEP, { Object n -> listened.add(Thread.currentThread()) },
+                    null, [applyExchangeExclusion: false], OmsGqlOrderPageSource.fetcher(perSliceClient(), [lookupKeys: keys]))
+            assertEquals([], result.errors)
+            assertEquals(3, result.recordCount, "one order per chunk of keys")
+            assertEquals([Thread.currentThread()] as Set, listened as Set)
+        } finally { out.delete() }
+    }
+
+    /** A cancel the listener sees stops the read: it is not progress to swallow, and the other slices are stopped. */
+    @Test
+    void aCancelSeenByTheProgressListenerStopsAParallelRead() {
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            def thrown = assertThrows(darpan.facade.reconciliation.RunObservability.RunCancelledException) {
+                OmsExtractSupport.extractOrdersToFile(CONFIG, "2026-09-10T07:00:00Z", "2026-09-24T07:00:00Z", out, KEEP,
+                        { Object n -> throw new darpan.facade.reconciliation.RunObservability.RunCancelledException("R1") },
+                        null, null, OmsGqlOrderPageSource.fetcher(perSliceClient()))
+            }
+            assertEquals("R1", thrown.reconciliationRunResultId)
+        } finally { out.delete() }
+    }
+
+    /** Any other listener failure is still advisory: the read finishes. */
+    @Test
+    void aFailingProgressListenerNeverFailsAParallelRead() {
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            Map result = OmsExtractSupport.extractOrdersToFile(CONFIG, "2026-09-21T07:00:00Z", "2026-09-24T07:00:00Z", out, KEEP,
+                    { Object n -> throw new IllegalStateException("heartbeat down") }, null, null, OmsGqlOrderPageSource.fetcher(perSliceClient()))
+            assertEquals([], result.errors)
+            assertEquals(3, result.recordCount)
+        } finally { out.delete() }
+    }
+
     // ---- DAR-BE-116: ORDER_LINE_UNIT grain over GraphQL (the OMS order-items extract, off REST) ----
 
     private static final Map UNIT_OPTIONS = [emitGrain: "ORDER_LINE_UNIT", applyExchangeExclusion: false, requireShopifyLineId: false]

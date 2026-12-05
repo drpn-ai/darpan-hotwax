@@ -6,6 +6,8 @@ import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -27,6 +29,8 @@ class OmsGqlOrderPageSource {
     static final long SLICE_MILLIS = 86400000L
     /** Parallel day slices per extract. */
     static final int CONCURRENCY = 4
+    /** DRP-181: how often runEach, waiting on its workers, hands their queued pages to the consumer. */
+    static final long HANDOFF_POLL_MILLIS = 200L
 
     /** options.lookupKeys (DAR-BE-119): read these orders by orderId instead of the window. */
     static Closure fetcher(OmsGqlClient client, Map options = [:]) {
@@ -100,18 +104,19 @@ class OmsGqlOrderPageSource {
             return failed(e.message)
         }
         pagination.pageSize = plan.pageSize
-        Closure consumer = (Closure) ctx.pageConsumer
-        Closure pageConsumer = { Map bundle -> synchronized (pagination) { consumer.call(bundle) } }
+        // DRP-181: every page reaches the consumer on this thread, which carries the run's user for its heartbeat and cancel check.
+        OmsCallerHandoff handoff = new OmsCallerHandoff((Closure) ctx.pageConsumer, CONCURRENCY * 2)
+        Closure pageConsumer = { Map bundle -> handoff.accept(bundle) }
         Map shared = [plan: plan, pageSize: new AtomicInteger((int) plan.pageSize), pages: new AtomicInteger(0),
                       maxPages: OmsExtractSupport.MAX_ORDERS_PAGE_COUNT, pagination: pagination, pageConsumer: pageConsumer,
                       ctx: ctx, extractOptions: extractOptions, unitGrain: unitGrain, exchangePass: exchangePass]
         try {
             if (keys) {
                 // DAR-BE-129: a conclusion lookup's 500 ids ran as five chunks in series (3.7 min on the Oct 1-25 run).
-                runEach(keys.collate(OmsGqlQueries.LOOKUP_KEYS_CHUNK), CONCURRENCY) { List<String> chunk ->
+                runEach(keys.collate(OmsGqlQueries.LOOKUP_KEYS_CHUNK), CONCURRENCY, { List<String> chunk ->
                     String filter = OmsGqlQueries.keysFilter(keyFilterField, chunk)
                     fetchSlice(client, shared, byChange ? "${filter} ${OmsGqlQueries.placedInFilter(iso((Long) ctx.fromMillis), iso((Long) ctx.thruMillis))}".toString() : filter)
-                }
+                }, handoff)
             } else {
                 List<List<Long>> slices = daySlices((Long) ctx.fromMillis, (Long) ctx.thruMillis)
                 pagination.sliceCount = slices.size()
@@ -120,7 +125,7 @@ class OmsGqlOrderPageSource {
                 } else if (client.realEndpoint && OmsGqlQueries.sharedOrdersCover(required)) {
                     shapeShared(ordersKey(client, slices), ordersProducer(client, shared, slices), shared)
                 } else {
-                    runSlices(slices, CONCURRENCY) { long from, long thru -> fetchSlice(client, shared, window(from, thru)) }
+                    runSlices(slices, CONCURRENCY, { long from, long thru -> fetchSlice(client, shared, window(from, thru)) }, handoff)
                 }
             }
         } catch (IllegalArgumentException e) {
@@ -259,31 +264,42 @@ class OmsGqlOrderPageSource {
     }
 
     /** Runs `work(from, thru)` for every slice, as runEach does. Shared by the orders and returns sources. */
-    static void runSlices(List<List<Long>> slices, int concurrency, Closure work) {
-        runEach(slices, concurrency) { List<Long> slice -> work.call(slice[0], slice[1]) }
+    static void runSlices(List<List<Long>> slices, int concurrency, Closure work, OmsCallerHandoff handoff = null) {
+        runEach(slices, concurrency, { List<Long> slice -> work.call(slice[0], slice[1]) }, handoff)
     }
 
     /**
      * Runs `work(item)` for every item, `concurrency` at a time; the first failure cancels the rest and is rethrown as
-     * itself, so an OmsGqlException still fails the extract closed.
+     * itself, so an OmsGqlException still fails the extract closed. DRP-181: while it waits it drains `handoff`, so the
+     * workers' pages reach the consumer on this thread; a consumer's throw (a cancel) cancels the workers and is rethrown.
      */
-    static void runEach(List items, int concurrency, Closure work) {
+    static void runEach(List items, int concurrency, Closure work, OmsCallerHandoff handoff = null) {
         int threads = Math.min(items.size(), Math.max(1, concurrency))
         if (threads <= 1) {
             items.each { work.call(it) }
             return
         }
         ExecutorService pool = Executors.newFixedThreadPool(threads)
+        List<Future> futures = []
         try {
-            List<Future> futures = items.collect { Object item -> pool.submit({ -> work.call(item) } as Callable) }
+            futures = items.collect { Object item -> pool.submit({ -> work.call(item) } as Callable) }
             for (Future f : futures) {
-                try {
-                    f.get()
-                } catch (ExecutionException e) {
-                    futures.each { it.cancel(true) }
-                    throw (e.cause instanceof RuntimeException) ? (RuntimeException) e.cause : new RuntimeException(e.cause)
+                while (true) {
+                    try {
+                        f.get(HANDOFF_POLL_MILLIS, TimeUnit.MILLISECONDS)
+                        break
+                    } catch (TimeoutException ignored) {
+                        handoff?.drain()
+                    }
                 }
             }
+            handoff?.drain()
+        } catch (ExecutionException e) {
+            futures.each { it.cancel(true) }
+            throw (e.cause instanceof RuntimeException) ? (RuntimeException) e.cause : new RuntimeException(e.cause)
+        } catch (Throwable t) {
+            futures.each { it.cancel(true) }
+            throw t
         } finally {
             pool.shutdownNow()
         }

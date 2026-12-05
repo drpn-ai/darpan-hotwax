@@ -77,7 +77,7 @@ class OmsGqlReturnsPageSource {
         boolean byReplacement = keys && ctx.lookupKeyField == REPLACEMENT_KEY
         if (byReplacement) keepNoShopifyRef = true
         if (keepNoShopifyRef) serverCounts.keptNoShopifyRefCount = 0
-        Closure consumer = (Closure) ctx.pageConsumer
+        OmsCallerHandoff handoff = new OmsCallerHandoff((Closure) ctx.pageConsumer, OmsGqlOrderPageSource.CONCURRENCY * 2)
         Map shared = [pageSize: new AtomicInteger(OmsGqlQueries.RETURNS_PAGE_SIZE), pages: new AtomicInteger(0),
                       maxPages: OmsReturnsSourceSupport.MAX_RETURNS_PAGE_COUNT, pagination: pagination, serverCounts: serverCounts,
                       onlyCancelled: onlyCancelled, keepNoShopifyRef: keepNoShopifyRef,
@@ -89,7 +89,8 @@ class OmsGqlReturnsPageSource {
                       // DAR-BE-445: and its total from its adjustments (returnGrandTotal) and the gift-card part of its credit
                       // (returnGiftCardRefund), for the memo check. The brain's replacement lookup needs only the credit.
                       withReturnTotal: ctx.withReturnCredit == true,
-                      pageConsumer: { List<Map> records -> synchronized (pagination) { consumer.call(records) } }]
+                      // DRP-181: on this thread, which carries the run's user for the consumer's heartbeat and cancel check.
+                      pageConsumer: { List<Map> records -> handoff.accept(records) }]
         Closure<String> scoped = { String filter -> onlyCancelled ? "statusId:RETURN_CANCELLED ${filter}".toString() : filter }
         try {
             if (byReplacement) {
@@ -101,9 +102,9 @@ class OmsGqlReturnsPageSource {
                     inner.call(records.collect { Map r -> r + [replacementOrderId: replacementOf[r.returnId as String]] })
                 }
                 OmsGqlOrderPageSource.runEach((replacementOf.keySet() as List<String>).collate(OmsGqlQueries.LOOKUP_KEYS_CHUNK),
-                        OmsGqlOrderPageSource.CONCURRENCY) { List<String> chunk ->
+                        OmsGqlOrderPageSource.CONCURRENCY, { List<String> chunk ->
                     fetchSlice(client, shared, OmsGqlQueries.keysFilter("returnId", chunk))
-                }
+                }, handoff)
             } else if (byOrder) {
                 // DAR-BE-352: an older open finding keyed on its Shopify order id (Malbon R6), whatever its date. Only the
                 // returns whose record names an asked order are the findings'; one whose first item is on another order is not.
@@ -111,23 +112,23 @@ class OmsGqlReturnsPageSource {
                 Closure inner = (Closure) shared.pageConsumer
                 shared.pageConsumer = { List<Map> records -> inner.call(records.findAll { asked.contains(it.orderExternalId as String) }) }
                 OmsGqlOrderPageSource.runEach(orderReturns(client, keys, pagination).collate(OmsGqlQueries.LOOKUP_KEYS_CHUNK),
-                        OmsGqlOrderPageSource.CONCURRENCY) { List<String> chunk ->
+                        OmsGqlOrderPageSource.CONCURRENCY, { List<String> chunk ->
                     fetchSlice(client, shared, scoped(OmsGqlQueries.keysFilter("returnId", chunk)))
-                }
+                }, handoff)
             } else if (keys) {
                 // DAR-BE-119: an older open finding's returns, by id, whatever their date.
-                OmsGqlOrderPageSource.runEach(keys.collate(OmsGqlQueries.LOOKUP_KEYS_CHUNK), OmsGqlOrderPageSource.CONCURRENCY) { List<String> chunk ->
+                OmsGqlOrderPageSource.runEach(keys.collate(OmsGqlQueries.LOOKUP_KEYS_CHUNK), OmsGqlOrderPageSource.CONCURRENCY, { List<String> chunk ->
                     fetchSlice(client, shared, scoped(OmsGqlQueries.keysFilter("returnId", chunk)))
-                }
+                }, handoff)
             } else {
                 List<List<Long>> slices = OmsGqlOrderPageSource.daySlices((Long) ctx.fromMillis, (Long) ctx.thruMillis)
                 pagination.sliceCount = slices.size()
                 if (!onlyCancelled && client.realEndpoint) {
                     readReturnsShared(client, shared, slices, (Map) ctx.config)
                 } else {
-                    OmsGqlOrderPageSource.runSlices(slices, OmsGqlOrderPageSource.CONCURRENCY) { long from, long thru ->
+                    OmsGqlOrderPageSource.runSlices(slices, OmsGqlOrderPageSource.CONCURRENCY, { long from, long thru ->
                         fetchSlice(client, shared, scoped(OmsGqlQueries.returnsWindowFilter(iso(from), iso(thru))))
-                    }
+                    }, handoff)
                 }
             }
         } catch (IllegalArgumentException e) {

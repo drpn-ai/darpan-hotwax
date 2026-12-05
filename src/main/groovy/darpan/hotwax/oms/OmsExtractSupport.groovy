@@ -4,6 +4,7 @@ import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 
 import darpan.facade.common.SharedConfigAccessSupport
+import darpan.facade.reconciliation.RunObservability
 import darpan.reconciliation.automation.SourceEndpointAccessSupport
 
 import static darpan.common.ValueSupport.normalize
@@ -215,9 +216,11 @@ class OmsExtractSupport {
             keptNullShopifyIdCount += (int) (pageBundle.keptNullShopifyIdCount ?: 0)
             consumedRawCount += (int) pageBundle.rawCount
             if (pageProgressListener != null) {
-                // Progress is advisory: a listener failure must never fail the extraction.
+                // Progress is advisory: a listener failure must never fail the extraction. A cancel is not progress (DRP-181).
                 try {
                     pageProgressListener.call(consumedRawCount)
+                } catch (RunObservability.RunCancelledException cancelled) {
+                    throw cancelled
                 } catch (Exception ignored) {
                 }
             }

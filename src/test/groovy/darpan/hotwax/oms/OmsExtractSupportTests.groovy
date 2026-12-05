@@ -66,6 +66,20 @@ class OmsExtractSupportTests {
         assertEquals(1, extract.recordCount)
     }
 
+    /** DRP-181: a cancel the progress listener sees is not progress: it stops the returns extract. */
+    @Test
+    void aCancelFromTheProgressListenerStopsTheReturnsExtract() {
+        assertThrows(darpan.facade.reconciliation.RunObservability.RunCancelledException) {
+            OmsReturnsSourceSupport.extractReturns([baseUrl: "https://x.test", authType: "NONE"],
+                    "2026-10-01T00:00:00Z", "2026-10-02T00:00:00Z", null,
+                    { Object n -> throw new darpan.facade.reconciliation.RunObservability.RunCancelledException("R1") },
+                    [pageFetcher: { Map ctx ->
+                        ((Closure) ctx.pageConsumer).call([[returnId: "R1", externalId: "E1", items: []]])
+                        return [errors: [], warnings: [], serverCounts: [returnsCount: 1]]
+                    }])
+        }
+    }
+
     @Test
     void safeRowsKeepSecretsOut() {
         Map<String, Object> safeRow = OmsExtractSupport.safeConfigMap([

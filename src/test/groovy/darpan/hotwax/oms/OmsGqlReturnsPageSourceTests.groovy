@@ -293,6 +293,17 @@ class OmsGqlReturnsPageSourceTests {
         assertTrue((requests.findAll { it.root == "returns" }.last().variables.q as String).startsWith("statusId:RETURN_CANCELLED returnId:"))
     }
 
+    /** DRP-181: a window read's day slices run on pool threads; their pages reach the consumer on the calling thread. */
+    @Test
+    void aParallelWindowReadHandsItsPagesToTheCallingThread() {
+        List<Thread> consumed = Collections.synchronizedList([])
+        Map result = OmsGqlReturnsPageSource.fetchAll(client(everyClassLookups()), [fromMillis: FROM, thruMillis: FROM + 4 * 86400000L,
+                config: CONFIG, onlyCancelledReturns: true, pageConsumer: { List<Map> records -> consumed.add(Thread.currentThread()) }])
+        assertEquals([], result.errors)
+        assertEquals(4, consumed.size(), "one page per day slice")
+        assertEquals([Thread.currentThread()] as Set, consumed as Set)
+    }
+
     /** DAR-BE-318: every option's server counts are what the read counted before it wrote every return. */
     @Test
     void theServerCountsAreUnchanged() {

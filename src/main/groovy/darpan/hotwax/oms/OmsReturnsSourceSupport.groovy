@@ -1,5 +1,6 @@
 package darpan.hotwax.oms
 
+import darpan.facade.reconciliation.RunObservability
 import groovy.json.JsonOutput
 
 import static darpan.common.ValueSupport.normalize
@@ -101,9 +102,12 @@ class OmsReturnsSourceSupport {
                         cumulativeRaw += pageReturns.size()
                         consumePage(pageReturns)
                         // OC153: progress is advisory, as on the orders extract: a heartbeat failure never fails the read.
+                        // A cancel is not progress (DRP-181).
                         if (pageProgressListener != null) {
                             try {
                                 pageProgressListener.call(cumulativeRaw)
+                            } catch (RunObservability.RunCancelledException cancelled) {
+                                throw cancelled
                             } catch (Exception ignored) {
                             }
                         }
@@ -117,6 +121,11 @@ class OmsReturnsSourceSupport {
             } else {
                 sink.finish(withTransport(buildMetadata(serverCounts), transport))
             }
+        } catch (RunObservability.RunCancelledException cancelled) {
+            // DRP-181: a cancel stops the read and reaches the run loop as itself, as on the orders extract.
+            sink.abort()
+            if (targetFile != null) targetFile.delete()
+            throw cancelled
         } catch (Exception e) {
             sink.abort()
             errors.add("OMS returns extraction failed: ${e.message}".toString())
