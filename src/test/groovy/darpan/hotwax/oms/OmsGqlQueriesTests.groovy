@@ -325,4 +325,20 @@ class OmsGqlQueriesTests {
             assertTrue(size > 0 && size <= OmsGqlQueries.MAX_PAGE_SIZE, "${name} = ${size}, outside 1..${OmsGqlQueries.MAX_PAGE_SIZE}")
         }
     }
+
+    /**
+     * DAR-BE-455. The open-order snapshot asks only what every HotWax build filters on (orderTypeId, statusId as an OR list,
+     * orderDate) and selects three scalars, priced on the requested first under the 1000 cap.
+     */
+    @Test
+    void theOpenOrdersReadNamesTheOpenStatusesAndStaysUnderTheCap() {
+        assertEquals("orderTypeId:SALES_ORDER statusId:ORDER_CREATED,ORDER_PROCESSING,ORDER_APPROVED,ORDER_SENT,ORDER_HOLD " +
+                "orderDate:>=2026-12-01T05:00:00Z orderDate:<2026-12-05T12:00:00Z",
+                OmsGqlQueries.openOrdersFilter("2026-12-01T05:00:00Z", "2026-12-05T12:00:00Z"))
+        assertFalse(OmsGqlQueries.openOrdersFilter("a", "b").contains("-statusId"), "a negated status is refused by HotWax")
+        assertTrue(OmsGqlQueries.openOrdersDocument().contains("edges { node { orderId statusId orderDate } }"))
+        assertTrue(OmsGqlQueries.OPEN_ORDERS_RESERVATION >= 100 + OmsGqlQueries.OPEN_ORDERS_PAGE_SIZE * 3 &&
+                OmsGqlQueries.OPEN_ORDERS_RESERVATION <= OmsGqlQueries.QUERY_COST_BUDGET)
+        assertEquals("orderDate:>=a orderDate:<b", OmsGqlQueries.placedInFilter("a", "b"))
+    }
 }

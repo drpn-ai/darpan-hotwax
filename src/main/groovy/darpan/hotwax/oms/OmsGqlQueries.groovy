@@ -351,6 +351,36 @@ class OmsGqlQueries {
         return "statusId:${statusId} lastUpdatedTxStamp:>=${fromIso} lastUpdatedTxStamp:<${thruIso}".toString()
     }
 
+    /**
+     * DAR-BE-455. The order statuses an open-order snapshot reads (OmsOpenOrderSnapshots): every status an order can still
+     * leave. A `statusId:A,B` list is OR on every HotWax build (NEC, 2026-12-05); `-statusId` is refused, so the open
+     * statuses are named, not the final ones excluded.
+     */
+    static final List<String> OPEN_STATUS_IDS = ["ORDER_CREATED", "ORDER_PROCESSING", "ORDER_APPROVED", "ORDER_SENT",
+                                                 "ORDER_HOLD"].asImmutable()
+    static final int OPEN_ORDERS_PAGE_SIZE = MAX_PAGE_SIZE
+    static final int OPEN_ORDERS_RESERVATION = 400   // 100 + 100 x 3 scalars, priced on the requested first
+
+    /** DAR-BE-455. The open orders' ids, with the status and date asked only to check HotWax honoured the filter. */
+    static String openOrdersDocument() {
+        return '''query OmsOpenOrders($q: String, $first: Int, $after: String) {
+  orders(query: $q, first: $first, after: $after) {
+    edges { node { orderId statusId orderDate } }
+    pageInfo { hasNextPage endCursor }
+  }
+}'''
+    }
+
+    /** DAR-BE-455. The window's open sales orders: placed in [from, thru), in one of OPEN_STATUS_IDS. */
+    static String openOrdersFilter(String fromIso, String thruIso) {
+        return "orderTypeId:SALES_ORDER statusId:${OPEN_STATUS_IDS.join(',')} orderDate:>=${fromIso} orderDate:<${thruIso}".toString()
+    }
+
+    /** DAR-BE-455. Added to a read by orderId, so a read of what changed holds only orders placed in the window. */
+    static String placedInFilter(String fromIso, String thruIso) {
+        return "orderDate:>=${fromIso} orderDate:<${thruIso}".toString()
+    }
+
     static final int ORDER_STATUSES_ID_CHUNK = 50
     static final int ORDER_STATUSES_RESERVATION = 150 // 100 + 50 x 1, three scalar fields (live RAILS 2026-10-22)
     static final int PRODUCTS_ID_CHUNK = 100
