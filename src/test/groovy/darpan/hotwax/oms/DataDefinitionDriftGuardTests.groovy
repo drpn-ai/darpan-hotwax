@@ -52,11 +52,17 @@ class DataDefinitionDriftGuardTests {
             withOrderItems            : "DAR-BE-368: the definition serves orderItems as a field (S40d 47787cf), not as an option: the cutover must turn the switch into the orderItems keep field.",
             keepExchangeOrders        : "DAR-BE-345: the definition always leaves exchange orders out.",
             changedSince              : "DAR-BE-356: the definition has no changed-since read.",
+            takeChangeMark            : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
+            changeMarkFromDate        : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
+            changeMarkSince           : "DAR-BE-455: the definition has no changed-since read.",
     ]
     static final Map<String, String> ORDER_ITEMS_ALLOWED = [
             keepRuleFields: "Ruling 3b2b-10: each coded unit carries copies of the order scalars Keep reads; the definition's filter overlays the order level instead.",
             orderStatusIds: "Declared by the coded read only to refuse it (the GraphQL read cannot filter by status). extract#DataDefinedSource does not declare it, so Moqui would drop it silently: the cutover must refuse it too.",
             changedSince  : "DAR-BE-356: the definition has no changed-since read.",
+            takeChangeMark    : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
+            changeMarkFromDate: "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
+            changeMarkSince   : "DAR-BE-455: the definition has no changed-since read.",
     ]
     static final Map<String, String> RETURNS_ALLOWED = [
             withReturnCredit                         : "DAR-BE-192 / DAR-BE-445: the definition does not read the credit HotWax gave each return (returnCredit) nor its adjustments (returnGrandTotal, returnRefundDiscrepancy, returnGiftCardRefund, returnMemoTotal).",

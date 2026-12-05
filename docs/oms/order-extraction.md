@@ -79,8 +79,15 @@ selected would set nothing aside.
 
 - `lookupKeys` (+ `lookupKeyField` `orderId` or `externalId`): read only these orders, whatever
   their date. Exchange orders are left out unless `conclusionLookup` is set.
-- `changedSince` (DAR-BE-356): the orders in the window with an item whose status changed at or
-  after this instant, so an audit compares an older order that changed again.
+- `changedSince` with `changeMarkSince` (DAR-BE-356, DAR-BE-455): the orders placed in the window
+  that changed since the basis read, read by orderId, so an audit compares an older order that
+  changed again. What changed comes from open-order snapshots (`OmsOpenOrderSnapshots`): the
+  window's open orders and their line statuses, kept as `HotWaxOmsOpenOrderSnapshot` rows. An order
+  that left the basis snapshot (completed or cancelled since) or whose lines differ from today's
+  snapshot changed. `changedSince` without `changeMarkSince` is refused.
+- `takeChangeMark` (+ `changeMarkFromDate`, the audit window's start; DAR-BE-455): take, or reuse
+  within six hours, today's snapshot before the read and answer its id as `changeMark`, the basis
+  the next read sends back. Snapshots older than 45 days are deleted when a new one is written.
 - `withOrderItems` (DAR-BE-368, an `OMS_GQL` extract option): also read each order's items
   (Shopify line id, SKU, quantity, status) so an audit finding can list them.
 - `keepExchangeOrders` (DAR-BE-345, an extract option): the side compares exchange orders; a
@@ -128,7 +135,7 @@ also carries `droppedNullLineIdCount` and `nonUnitQuantityCount`, units the extr
 
 Refused: `orderStatusIds` and any `windowFieldName` other than `orderDate`, and a Keep field on
 `salesChannelEnumId`, which this read does not carry. Other read modes: `lookupKeys`
-(`omsOrderId`) and `changedSince`, as on the orders extract.
+(`omsOrderId`), and `changedSince` / `changeMarkSince` / `takeChangeMark`, as on the orders extract.
 
 ## extract#HotWaxOmsGqlProducts (`OMS_PRODUCTS_GQL`)
 

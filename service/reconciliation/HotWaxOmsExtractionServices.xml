@@ -84,10 +84,18 @@
             </parameter>
             <parameter name="lookupKeyField"><description>The record field lookupKeys are values of: orderId, or externalId (the
                 Shopify order id; DAR-BE-156, a Shopify-paired audit check's re-check).</description></parameter>
-            <parameter name="changedSince" type="Timestamp"><description>DAR-BE-356. Read instead of the window: the orders placed in
-                the window with an item whose status (approved, completed, cancelled) changed at or after this instant, by
-                orderId. An audit sends it after its recent read, so an older order that changed is compared again. A caller
-                checks this parameter is declared before sending it.</description></parameter>
+            <parameter name="changedSince" type="Timestamp"><description>DAR-BE-356 / DAR-BE-455. Read instead of the window: the
+                orders placed in the window that changed since the basis read (changeMarkSince, required with it: refused
+                without), by orderId. An audit sends it after its recent read, so an older order that completed, was
+                cancelled or had a line move is compared again. A caller checks this parameter is declared before sending it.</description></parameter>
+            <parameter name="takeChangeMark" type="Boolean" default="false"><description>DAR-BE-455. Take (or reuse, within six
+                hours) today's open-order snapshot of this read's audit window, before the read, and answer its id as
+                changeMark. A snapshot that cannot be taken leaves changeMark empty with a warning; the read goes on.</description></parameter>
+            <parameter name="changeMarkFromDate" type="Timestamp"><description>DAR-BE-455. The audit window's first instant (its
+                period start), the snapshot's fromDate. Sent with takeChangeMark; absent, windowStart.</description></parameter>
+            <parameter name="changeMarkSince"><description>DAR-BE-455. Comma-separated change marks of the basis read(s): with
+                changedSince, the orders changed since are those that left a basis snapshot or whose lines differ from it,
+                against today's snapshot.</description></parameter>
             <parameter name="readFields" type="List">
                 <description>DAR-BE-239. The record fields the run's rules read on this side. Selected even without a
                     projection, so a field this read asks for only when needed (paymentRefNums: five payment slots with
@@ -120,6 +128,10 @@
                     its copy can list a day's exchanges as that day's live read would. Runs never send it.</description>
             </parameter>
         </in-parameters>
+        <out-parameters>
+            <parameter name="changeMark"><description>DAR-BE-455. With takeChangeMark (or a read by change): today's open-order
+                snapshot id, the change mark the next read of this window sends back as changeMarkSince.</description></parameter>
+        </out-parameters>
     </service>
 
     <service verb="project" noun="HotWaxOmsKeptRecords" allow-remote="false" authenticate="true">
@@ -351,10 +363,18 @@
                 <parameter name="lookupKey"/>
             </parameter>
             <parameter name="lookupKeyField"><description>The record field lookupKeys are values of: omsOrderId (the OMS orderId).</description></parameter>
-            <parameter name="changedSince" type="Timestamp"><description>DAR-BE-356. Read instead of the window: the orders placed in
-                the window with an item whose status (approved, completed, cancelled) changed at or after this instant, by
-                orderId. An audit sends it after its recent read, so an older order that changed is compared again. A caller
-                checks this parameter is declared before sending it.</description></parameter>
+            <parameter name="changedSince" type="Timestamp"><description>DAR-BE-356 / DAR-BE-455. Read instead of the window: the
+                orders placed in the window that changed since the basis read (changeMarkSince, required with it: refused
+                without), by orderId. An audit sends it after its recent read, so an older order that completed, was
+                cancelled or had a line move is compared again. A caller checks this parameter is declared before sending it.</description></parameter>
+            <parameter name="takeChangeMark" type="Boolean" default="false"><description>DAR-BE-455. Take (or reuse, within six
+                hours) today's open-order snapshot of this read's audit window, before the read, and answer its id as
+                changeMark. A snapshot that cannot be taken leaves changeMark empty with a warning; the read goes on.</description></parameter>
+            <parameter name="changeMarkFromDate" type="Timestamp"><description>DAR-BE-455. The audit window's first instant (its
+                period start), the snapshot's fromDate. Sent with takeChangeMark; absent, windowStart.</description></parameter>
+            <parameter name="changeMarkSince"><description>DAR-BE-455. Comma-separated change marks of the basis read(s): with
+                changedSince, the orders changed since are those that left a basis snapshot or whose lines differ from it,
+                against today's snapshot.</description></parameter>
             <parameter name="omsRestSourceConfigId">
                 <description>Tenant-owned HotWaxOmsRestSourceConfig identifier; the same credential and baseUrl answer
                     /rest/s1/graphql.</description>
@@ -370,6 +390,8 @@
                     nonUnitQuantityCount beside the usual filter counts, plus the GraphQL pagination (sliceCount,
                     pageCount, lookupCalls).</description>
             </parameter>
+            <parameter name="changeMark"><description>DAR-BE-455. With takeChangeMark (or a read by change): today's open-order
+                snapshot id, the change mark the next read of this window sends back as changeMarkSince.</description></parameter>
         </out-parameters>
     </service>
 
@@ -468,24 +490,28 @@
     <service verb="read" noun="HotWaxOmsChangedOrderIds" type="script" transaction="ignore"
             allow-remote="false" authenticate="true"
             location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/reconciliation/lookup/readOmsChangedOrderIds.groovy">
-        <description>DAR-BE-320. The HotWax orders one of statusIds (item statuses, e.g. ITEM_CANCELLED) was written for since
-            changedSince, any order date, from the order status timeline (DAR-BE-356) in slices of at most 31 days. A NetSuite
-            audit read by change asks it before its query, so a line HotWax cancelled is read again although no NetSuite
-            stamp moved. A failed read returns ok=false and no ids.</description>
+        <description>DAR-BE-320 / DAR-BE-455. The HotWax orders that changed since the basis read: those that left its open-order
+            snapshot (completed or cancelled since) or whose lines' statuses differ from it, against today's snapshot (taken,
+            or one taken within six hours reused), any order date in the snapshots' window. A NetSuite audit read by change
+            asks it before its query, so a line HotWax cancelled is read again although no NetSuite stamp moved. A failed
+            read (a basis gone, HotWax not read whole) returns ok=false and no ids.</description>
         <in-parameters>
             <parameter name="omsRestSourceConfigId" required="true"/>
-            <parameter name="changedSince" type="Timestamp" required="true"/>
-            <parameter name="changedThru" type="Timestamp"><description>Exclusive end; default now.</description></parameter>
-            <parameter name="statusIds" type="List" required="true"/>
+            <parameter name="changeMarkSince" required="true"><description>Comma-separated change marks of the basis read(s).</description></parameter>
+            <parameter name="changeMarkFromDate" type="Timestamp"><description>Today's snapshot's fromDate (the audit window's
+                start); absent, the first basis snapshot's.</description></parameter>
+            <parameter name="takeChangeMark" type="Boolean" default="false"><description>Answer today's snapshot as changeMark.
+                It is taken either way (the comparison needs it) and always answered.</description></parameter>
             <parameter name="companyUserGroupId">
                 <description>Trusted run owner tenant; when present, config access is checked against it
-                    instead of a user-session active tenant.</description>
+                    instead of a user-session active tenant, and the snapshots are this tenant's.</description>
             </parameter>
         </in-parameters>
         <out-parameters>
             <parameter name="ok" type="Boolean"/>
             <parameter name="orderIds" type="List"/>
-            <parameter name="calls" type="Integer"><description>Timeline pages asked.</description></parameter>
+            <parameter name="changeMark"><description>Today's open-order snapshot id.</description></parameter>
+            <parameter name="calls" type="Integer"><description>HotWax pages asked for today's snapshot (0 when reused).</description></parameter>
             <parameter name="errors" type="List"/>
         </out-parameters>
     </service>

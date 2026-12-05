@@ -107,6 +107,7 @@ class OmsExtractScriptCharacterizationTests {
     void resetSeams() {
         ec.message.clearErrors()
         OmsReturnsSourceSupport.resetGqlClientFactory()
+        OmsOpenOrderSnapshotStore.resetForTests()
         GroovySystem.metaClassRegistry.removeMetaClass(OmsGqlClient)
     }
 
@@ -139,13 +140,16 @@ class OmsExtractScriptCharacterizationTests {
                 // DAR-BE-345: keepExchangeOrders, a side's choice to compare exchange orders (re-read by key flagged).
                 // DAR-BE-356: changedSince, an audit's read of the window's orders that changed since its recent read.
                 // DAR-BE-368: withOrderItems, a side's choice to read each order's items (orderItems) for a finding's lines.
-                "extract#HotWaxOmsGqlOrders"           : [ordersIn + ["keepRuleFields", "lookupKeys", "lookupKeyField", "changedSince", "readFields",
+                // DAR-BE-455: takeChangeMark / changeMarkFromDate / changeMarkSince in, changeMark out: the open-order snapshots.
+                "extract#HotWaxOmsGqlOrders"           : [ordersIn + ["keepRuleFields", "lookupKeys", "lookupKeyField", "changedSince",
+                                                                      "takeChangeMark", "changeMarkFromDate", "changeMarkSince", "readFields",
                                                                       "conclusionLookup", "withOrderItems", "keepExchangeOrders", "windowFieldName",
-                                                                      "exchangeManifestMaxEntries"], ordersOut],
+                                                                      "exchangeManifestMaxEntries"], ordersOut + ["changeMark"]],
                 // DAR-BE-094 R8 / R16 added the two returns-scope switches.
                 // DAR-BE-119: lookupKeys / lookupKeyField, an audit's re-check of its older open findings by key.
                 "extract#HotWaxOmsGqlReturns"          : [returnsIn + ["lookupKeys", "lookupKeyField", "includeReturnsWithoutShopifyRef", "withReturnCredit", "onlyCancelledReturns"], plainOut],
-                "extract#HotWaxOmsGqlOrderItems"       : [unitIn + ["lookupKeys", "lookupKeyField", "changedSince"], plainOut],
+                "extract#HotWaxOmsGqlOrderItems"       : [unitIn + ["lookupKeys", "lookupKeyField", "changedSince", "takeChangeMark",
+                                                                    "changeMarkFromDate", "changeMarkSince"], plainOut + ["changeMark"]],
                 // DAR-BE-157 / DAR-BE-186: the orders contract plus a read by productId. Plan 3b-2b, Task 19: no source filters.
                 "extract#HotWaxOmsGqlProducts"         : [ordersIn + ["lookupKeys", "lookupKeyField"], ordersOut],
                 // DAR-BE-129: over GraphQL, any date, so no window.
@@ -153,6 +157,11 @@ class OmsExtractScriptCharacterizationTests {
                                                           ["ok", "ordersByExternalId", "errors"]],
                 "lookup#HotWaxOmsReturnsByExternalId"  : [["omsRestSourceConfigId", "externalIds", "companyUserGroupId"],
                                                           ["ok", "foundIds", "missingIds", "unresolvedIds", "errors"]],
+                // DAR-BE-455: what changed since the basis read's open-order snapshots (netsuite-darpan asks it), and a take alone.
+                "read#HotWaxOmsChangedOrderIds"        : [["omsRestSourceConfigId", "changeMarkSince", "changeMarkFromDate", "takeChangeMark",
+                                                           "companyUserGroupId"], ["ok", "orderIds", "changeMark", "calls", "errors"]],
+                "take#HotWaxOmsOpenOrderSnapshot"      : [["omsRestSourceConfigId", "fromDate", "companyUserGroupId"],
+                                                          ["ok", "changeMark", "errors"]],
         ]
         expected.each { String name, List<List<String>> inOut ->
             def sd = ec.factory.serviceFacade.getServiceDefinition(SVC + name)
@@ -648,6 +657,129 @@ class OmsExtractScriptCharacterizationTests {
         } finally {
             OmsPairLookupSupport.setClientFactory(null)
         }
+    }
+
+    // ---- DAR-BE-455: the open-order snapshots behind a read by change -------------------------------------------------
+
+    @Test
+    void aHotWaxReadByChangeWithoutTheBasisMarkIsRefusedOnBothOrderExtracts() {
+        ["HotWaxOmsGqlOrders", "HotWaxOmsGqlOrderItems"].each { String noun ->
+            String out = freshOut()
+            serveGql(out, [], [:])
+            sentBodies.clear()
+            Map result = extract(noun, baseParams(out) + [changedSince: THRU])
+            assertEquals([OmsOpenOrderSnapshotStore.CHANGED_READ_NEEDS_MARK], result.errors, noun)
+            assertNull(result.fileLocation, noun)
+            assertEquals([], sentBodies, "${noun}: refused before HotWax is asked")
+        }
+    }
+
+    @Test
+    void aReadByChangeReadsTheOrdersThatLeftTheBasisSnapshotByOrderIdAndAnswersTodaysMark() {
+        clearSnapshots()
+        String basis = basisSnapshot([G1: "00101:ITEM_APPROVED", G2: "00101:ITEM_APPROVED"])
+        List<String> byIdQueries = []
+        String out = freshOut()
+        serveGql(out, [], snapshotHandlers(byIdQueries))
+
+        Map changed = extract("HotWaxOmsGqlOrders", baseParams(out) + [changedSince: THRU, changeMarkSince: basis])
+
+        assertEquals([], changed.errors, changed.toString())
+        assertEquals(["G1"], records(changed)*.orderId, "G1 completed since the basis: read again")
+        assertEquals(["orderId:G1 orderTypeId:SALES_ORDER orderDate:>=${iso(FROM)} orderDate:<${iso(THRU)}".toString()], byIdQueries,
+                "by orderId, only where placed in the window")
+        assertNotNull(changed.changeMark)
+        assertTrue(changed.changeMark != basis, "today's snapshot is the next basis")
+        def today = snapshotRow((String) changed.changeMark)
+        assertEquals(FROM, today.fromDate, "the window's start, absent changeMarkFromDate")
+        assertEquals([G2: "00101:ITEM_APPROVED"], OmsOpenOrderSnapshots.fromJson((String) today.openOrdersJson))
+
+        // the morning's next check (a whole read asking for a mark) reuses today's snapshot, its window start named
+        sentBodies.clear()
+        Map whole = extract("HotWaxOmsGqlOrders", baseParams(freshOut()) + [takeChangeMark: true, changeMarkFromDate: FROM])
+        assertEquals([], whole.errors, whole.toString())
+        assertEquals(changed.changeMark, whole.changeMark)
+        assertTrue(sentBodies.every { !it.contains("OmsOpenOrders") }, "the snapshot is not taken twice in a morning")
+    }
+
+    @Test
+    void readChangedOrderIdsAnswersWhatChangedSinceTheBasisAndTodaysMark() {
+        clearSnapshots()
+        String basis = basisSnapshot([G1: "00101:ITEM_APPROVED", G2: "00101:ITEM_CREATED"])
+        serveGql(freshOut(), [], snapshotHandlers([]))
+
+        Map result = callService("read#HotWaxOmsChangedOrderIds", [omsRestSourceConfigId: CONFIG_ID, changeMarkSince: basis,
+                changeMarkFromDate: FROM, takeChangeMark: true, companyUserGroupId: TENANT])
+
+        assertEquals(true, result.ok, result.toString())
+        assertEquals(["G1", "G2"], result.orderIds, "G1 left the open orders; G2's line moved")
+        assertNotNull(result.changeMark)
+        assertEquals(2, result.calls, "one open-orders page, one lines page")
+
+        Map gone = callService("read#HotWaxOmsChangedOrderIds", [omsRestSourceConfigId: CONFIG_ID, changeMarkSince: "NO_SUCH_MARK",
+                companyUserGroupId: TENANT])
+        assertEquals(false, gone.ok)
+        assertEquals([], gone.orderIds)
+        assertTrue(gone.errors[0].toString().contains("is gone or another's"), "${gone.errors}")
+
+        Map gated = callService("read#HotWaxOmsChangedOrderIds", [omsRestSourceConfigId: GATED_ID, changeMarkSince: basis,
+                companyUserGroupId: TENANT])
+        assertEquals(["OMS source config ${GATED_ID} is not enabled for OMS_GQL.".toString()], gated.errors)
+        assertEquals(false, gated.ok)
+    }
+
+    @Test
+    void takeOpenOrderSnapshotKeepsOneForTheWindowAndAnswersItsMark() {
+        clearSnapshots()
+        serveGql(freshOut(), [], snapshotHandlers([]))
+        Map result = callService("take#HotWaxOmsOpenOrderSnapshot", [omsRestSourceConfigId: CONFIG_ID, fromDate: FROM,
+                companyUserGroupId: TENANT])
+        assertEquals(true, result.ok, result.toString())
+        def row = snapshotRow((String) result.changeMark)
+        assertEquals(TENANT, row.companyUserGroupId)
+        assertEquals(CONFIG_ID, row.omsRestSourceConfigId)
+        assertEquals(FROM, row.fromDate)
+        assertEquals(1, row.orderCount)
+    }
+
+    /** Today's HotWax: G2 open with one approved line; a read by orderId answers G1 (recorded in byIdQueries). */
+    private Map<String, Closure> snapshotHandlers(List<String> byIdQueries) {
+        return [
+                orders         : { Map v ->
+                    if ((v.q as String).contains("statusId:")) return conn([[orderId: "G2", statusId: "ORDER_APPROVED", orderDate: "2026-05-01T10:00:00Z"]])
+                    byIdQueries.add(v.q as String)
+                    return conn([gqlOrder("G1")])
+                },
+                orderItems     : { Map v -> conn([[orderId: "G2", orderItemSeqId: "00101", statusId: "ITEM_APPROVED", shipGroupSeqId: "00001"]]) },
+                orderItemAssocs: { Map v -> conn([]) },
+        ]
+    }
+
+    /** A basis snapshot of CONFIG_ID taken yesterday (past the six-hour reuse), for FROM's window. */
+    private String basisSnapshot(Map<String, String> openOrders) {
+        String id = "BASIS_${System.nanoTime()}".toString()
+        upsert(OmsOpenOrderSnapshotStore.ENTITY, [snapshotId: id], [snapshotId: id, companyUserGroupId: TENANT,
+                omsRestSourceConfigId: CONFIG_ID, fromDate: FROM, takenStamp: new Timestamp(System.currentTimeMillis() - 86_400_000L),
+                orderCount: openOrders.size(), openOrdersJson: OmsOpenOrderSnapshots.toJson(openOrders)])
+        return id
+    }
+
+    private def snapshotRow(String snapshotId) {
+        return ec.entity.find(OmsOpenOrderSnapshotStore.ENTITY).condition("snapshotId", snapshotId).disableAuthz().useCache(false).one()
+    }
+
+    private void clearSnapshots() {
+        boolean alreadyDisabled = ec.artifactExecution.disableAuthz()
+        try {
+            ec.entity.find(OmsOpenOrderSnapshotStore.ENTITY).disableAuthz().deleteAll()
+        } finally {
+            if (!alreadyDisabled) ec.artifactExecution.enableAuthz()
+        }
+        sentBodies.clear()
+    }
+
+    private static String iso(Timestamp t) {
+        return java.time.Instant.ofEpochMilli(t.time).toString()
     }
 
     @Test
