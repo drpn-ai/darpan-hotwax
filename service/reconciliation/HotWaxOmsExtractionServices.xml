@@ -490,6 +490,27 @@
         </out-parameters>
     </service>
 
+    <service verb="take" noun="HotWaxOmsOpenOrderSnapshot" type="script" transaction="ignore"
+            allow-remote="false" authenticate="true"
+            location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/reconciliation/lookup/takeOmsOpenOrderSnapshot.groovy">
+        <description>DAR-BE-455. Today's open-order snapshot of one HotWax connection for the window from fromDate (taken, or
+            one taken within six hours reused), for a read that compares nothing today (a whole-window read) but leaves the
+            next read of the window its basis. A snapshot HotWax could not answer whole returns ok=false and no mark.</description>
+        <in-parameters>
+            <parameter name="omsRestSourceConfigId" required="true"/>
+            <parameter name="fromDate" type="Timestamp" required="true"><description>The audit window's first instant.</description></parameter>
+            <parameter name="companyUserGroupId">
+                <description>Trusted run owner tenant; when present, config access is checked against it
+                    instead of a user-session active tenant, and the snapshot is this tenant's.</description>
+            </parameter>
+        </in-parameters>
+        <out-parameters>
+            <parameter name="ok" type="Boolean"/>
+            <parameter name="changeMark"/>
+            <parameter name="errors" type="List"/>
+        </out-parameters>
+    </service>
+
     <service verb="lookup" noun="HotWaxOmsReturnsByExternalId" type="script" transaction="ignore" allow-remote="false" authenticate="true"
             location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/reconciliation/lookup/lookupOmsReturnsByExternalId.groovy">
         <description>Point-existence check for OMS return ids over GraphQL, the missing-in-OMS mirror of Shopify's lookup#ShopifyRefundOrReturnIds. The saved-run verification
