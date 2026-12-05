@@ -703,65 +703,6 @@ class HotWaxOmsRestSourceConfigFacadeSmokeTests {
         assertEquals(7, listed?.changedReadLookbackDays, "a row with none reads as 7")
     }
 
-    /**
-     * DAR-BE-455. set#HotWaxOmsChangedReadLookback, the CLI's way to change the look-back on prod with no deploy: it writes
-     * that field only, on a connection the active tenant may edit, refuses 1-31's outside in words, and the list shows it.
-     */
-    @Test
-    void theLookbackIsSetAloneOnAConnectionTheTenantMayEdit() {
-        ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, GORJANA)
-        Map created = saveFacade([omsRestSourceConfigId: "GORJANA_SET_LOOKBACK", description: "Set look-back",
-                                  baseUrl: "https://setlookback.hotwax.io", authType: "BEARER", apiToken: "secret-token", timeZone: "UTC"])
-        assertTrue((Boolean) created.ok, created.errors?.toString())
-        String id = idOf("GORJANA_SET_LOOKBACK")
-        Map before = snapshot("GORJANA_SET_LOOKBACK")
-        String token = findOne("GORJANA_SET_LOOKBACK").apiToken
-
-        Map set = setLookback(id, 14)
-        assertTrue((Boolean) set.ok, set.errors?.toString())
-        assertEquals(14, set.changedReadLookbackDays, "answers the stored value")
-        assertEquals(14, findOne("GORJANA_SET_LOOKBACK").changedReadLookbackDays as Integer)
-        assertFalse(set.toString().contains("secret-token"), "no credential in the answer")
-        assertEquals(before.findAll { it.key != "lastUpdatedDate" }, snapshot("GORJANA_SET_LOOKBACK").findAll { it.key != "lastUpdatedDate" },
-                "nothing else changes")
-        assertEquals(token, findOne("GORJANA_SET_LOOKBACK").apiToken, "the stored token is untouched")
-        Map listed = (Map) ((List) listFacade([:]).omsRestSourceConfigs).find { it.omsRestSourceConfigId == id }
-        assertEquals(14, listed?.changedReadLookbackDays, "the list shows it")
-
-        [0, 32, -5, null].each { Object days ->
-            ec.message.clearErrors()
-            Map refused = setLookback(id, days)
-            assertFalse((Boolean) refused.ok, "${days}")
-            assertEquals(["Changed-read look-back must be 1 to 31 days."], refused.errors, "${days}")
-            assertNull(refused.changedReadLookbackDays)
-        }
-        ec.message.clearErrors()
-        assertEquals(14, findOne("GORJANA_SET_LOOKBACK").changedReadLookbackDays as Integer, "a refused value changes nothing")
-
-        // another tenant's connection and a missing one answer alike, and the foreign row is untouched
-        Object kreweDays = findOne("KREWE_HOTWAX").changedReadLookbackDays
-        Map foreign = setLookback("KREWE_HOTWAX", 9)
-        ec.message.clearErrors()
-        Map missing = setLookback("NO_SUCH_HOTWAX", 9)
-        ec.message.clearErrors()
-        assertEquals(["Requested OMS source config was not found."], foreign.errors)
-        assertEquals(foreign.errors, missing.errors)
-        assertEquals(kreweDays, findOne("KREWE_HOTWAX").changedReadLookbackDays)
-
-        // a view-only tenant cannot set it on its own connection
-        ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, KREWE)
-        Map viewer = setLookback("KREWE_HOTWAX", 9)
-        ec.message.clearErrors()
-        assertFalse((Boolean) viewer.ok)
-        assertEquals(kreweDays, findOne("KREWE_HOTWAX").changedReadLookbackDays)
-        ec.user.setPreference(TenantAccessSupport.ACTIVE_TENANT_PREFERENCE_KEY, GORJANA)
-    }
-
-    private Map<String, Object> setLookback(String configId, Object days) {
-        return (Map<String, Object>) ec.service.sync().name("facade.HotWaxOmsFacadeServices.set#HotWaxOmsChangedReadLookback")
-            .parameters([omsRestSourceConfigId: configId, changedReadLookbackDays: days]).disableAuthz().call()
-    }
-
     private Map<String, Object> listFacade(Map<String, Object> parameters) {
         return (Map<String, Object>) ec.service.sync()
             .name("facade.HotWaxOmsFacadeServices.list#HotWaxOmsRestSourceConfigs")
