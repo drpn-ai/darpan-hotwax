@@ -40,7 +40,7 @@ Point reads by id, over the same client. None is narrowed by a run window.
 | `lookup#HotWaxOmsReturnsByExternalId` | returns verify; `OMS_RETURNS_GQL` `lookupServiceName` | which return ids OMS has: see [return-extraction.md](return-extraction.md#by-id-lookup) |
 | `lookup#HotWaxOmsReturnLinesByOrderExternalId` | returns verify | the order lines OMS booked a return against, by Shopify order id (`OmsReturnLinesLookupSupport`) |
 | `lookup#HotWaxOmsOrderStatuses` | NetSuite audit checks | each order's `statusId` by OMS order id, or its item statuses, ship-group facilities or sales shipments (`OmsOrderStatusLookupSupport`) |
-| `read#HotWaxOmsChangedOrderIds` | NetSuite audit reads by change | the orders that left the basis read's open-order snapshots (`changeMarkSince`) or whose lines moved, against today's snapshot, answered as `changeMark` (DAR-BE-455) |
+| `read#HotWaxOmsChangedOrderIds` | NetSuite audit reads by change | the orders that left the basis read's open-order snapshots (`changeMarkSince`), whose lines moved, or that were imported late (in today's snapshot, in no basis, placed before `changedSince`), against today's snapshot, answered as `changeMark`; `basisUnusable` when a basis is gone, another's or narrower than today's window (DAR-BE-455) |
 | `take#HotWaxOmsOpenOrderSnapshot` | NetSuite audit whole-window reads | today's open-order snapshot of a window (`fromDate`), answered as `changeMark` for the next read |
 
 What every lookup shares (`OmsIdLookup`): plain-identifier keys, ids asked in chunks, every page

@@ -158,8 +158,10 @@ class OmsExtractScriptCharacterizationTests {
                 "lookup#HotWaxOmsReturnsByExternalId"  : [["omsRestSourceConfigId", "externalIds", "companyUserGroupId"],
                                                           ["ok", "foundIds", "missingIds", "unresolvedIds", "errors"]],
                 // DAR-BE-455: what changed since the basis read's open-order snapshots (netsuite-darpan asks it), and a take alone.
+                // DAR-BE-455 review: changedSince (late imports) in, basisUnusable (a basis that cannot be compared) out.
                 "read#HotWaxOmsChangedOrderIds"        : [["omsRestSourceConfigId", "changeMarkSince", "changeMarkFromDate", "takeChangeMark",
-                                                           "companyUserGroupId"], ["ok", "orderIds", "changeMark", "calls", "errors"]],
+                                                           "changedSince", "companyUserGroupId"],
+                                                          ["ok", "basisUnusable", "orderIds", "changeMark", "calls", "errors"]],
                 "take#HotWaxOmsOpenOrderSnapshot"      : [["omsRestSourceConfigId", "fromDate", "companyUserGroupId"],
                                                           ["ok", "changeMark", "errors"]],
         ]
@@ -692,7 +694,7 @@ class OmsExtractScriptCharacterizationTests {
         assertTrue(changed.changeMark != basis, "today's snapshot is the next basis")
         def today = snapshotRow((String) changed.changeMark)
         assertEquals(FROM, today.fromDate, "the window's start, absent changeMarkFromDate")
-        assertEquals([G2: "00101:ITEM_APPROVED"], OmsOpenOrderSnapshots.fromJson((String) today.openOrdersJson))
+        assertEquals([G2: [orderDate: "2026-05-01T10:00:00Z", lines: "00101:ITEM_APPROVED"]], OmsOpenOrderSnapshots.fromJson((String) today.openOrdersJson))
 
         // the morning's next check (a whole read asking for a mark) reuses today's snapshot, its window start named
         sentBodies.clear()
@@ -712,6 +714,7 @@ class OmsExtractScriptCharacterizationTests {
                 changeMarkFromDate: FROM, takeChangeMark: true, companyUserGroupId: TENANT])
 
         assertEquals(true, result.ok, result.toString())
+        assertEquals(false, result.basisUnusable)
         assertEquals(["G1", "G2"], result.orderIds, "G1 left the open orders; G2's line moved")
         assertNotNull(result.changeMark)
         assertEquals(2, result.calls, "one open-orders page, one lines page")
@@ -719,6 +722,7 @@ class OmsExtractScriptCharacterizationTests {
         Map gone = callService("read#HotWaxOmsChangedOrderIds", [omsRestSourceConfigId: CONFIG_ID, changeMarkSince: "NO_SUCH_MARK",
                 companyUserGroupId: TENANT])
         assertEquals(false, gone.ok)
+        assertEquals(true, gone.basisUnusable, "a pruned basis: the NetSuite read falls back to its whole window")
         assertEquals([], gone.orderIds)
         assertTrue(gone.errors[0].toString().contains("is gone or another's"), "${gone.errors}")
 
@@ -726,6 +730,21 @@ class OmsExtractScriptCharacterizationTests {
                 companyUserGroupId: TENANT])
         assertEquals(["OMS source config ${GATED_ID} is not enabled for OMS_GQL.".toString()], gated.errors)
         assertEquals(false, gated.ok)
+        assertEquals(false, gated.basisUnusable)
+    }
+
+    @Test
+    void readChangedOrderIdsAnswersALateImportPlacedBeforeChangedSince() {
+        clearSnapshots()
+        String basis = basisSnapshot([G1: "00101:ITEM_APPROVED"])
+        serveGql(freshOut(), [], snapshotHandlers([]))
+        Map late = callService("read#HotWaxOmsChangedOrderIds", [omsRestSourceConfigId: CONFIG_ID, changeMarkSince: basis,
+                changeMarkFromDate: FROM, changedSince: THRU, companyUserGroupId: TENANT])
+        assertEquals(true, late.ok, late.toString())
+        assertEquals(["G1", "G2"], late.orderIds, "G2 is in no basis and placed before changedSince: imported late")
+        Map noSince = callService("read#HotWaxOmsChangedOrderIds", [omsRestSourceConfigId: CONFIG_ID, changeMarkSince: basis,
+                changeMarkFromDate: FROM, companyUserGroupId: TENANT])
+        assertEquals(["G1"], noSince.orderIds, "without changedSince no late import is answered")
     }
 
     @Test

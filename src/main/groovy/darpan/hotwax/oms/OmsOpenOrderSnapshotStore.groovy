@@ -64,7 +64,7 @@ class OmsOpenOrderSnapshotStore {
                         openOrders: OmsOpenOrderSnapshots.fromJson((String) row.openOrdersJson), errors: []] as Map<String, Object>
             }
             Map pagination = [lookupCalls: 0]
-            Map<String, String> openOrders
+            Map<String, Map<String, String>> openOrders
             try {
                 openOrders = OmsOpenOrderSnapshots.take(sourceConfig, fromMillis, nowMillis, pagination)
             } catch (OmsGqlException e) {
@@ -87,41 +87,56 @@ class OmsOpenOrderSnapshotStore {
     }
 
     /**
-     * The snapshots named by `snapshotIds`, each the tenant's and the connection's: [ok, snapshots: [[snapshotId,
-     * fromMillis, openOrders]], errors]. ok=false when any is gone or another's (never a read of what changed that left
-     * a basis out).
+     * The snapshots named by `snapshotIds`, each the tenant's and the connection's: [ok, basisUnusable, snapshots:
+     * [[snapshotId, fromMillis, openOrders]], errors]. ok=false and basisUnusable when any is gone (pruned) or another
+     * tenant's or connection's: never a read of what changed that left a basis out.
      */
     static Map<String, Object> load(def ec, String tenantId, String configId, List<String> snapshotIds) {
-        if (!tenantId) return [ok: false, snapshots: [], errors: ["An open-order snapshot is read for a tenant; none was given."]] as Map<String, Object>
+        if (!tenantId) return [ok: false, basisUnusable: false, snapshots: [], errors: ["An open-order snapshot is read for a tenant; none was given."]] as Map<String, Object>
         List rows = snapshotIds ? findGlobal(ec).condition("snapshotId", "in", snapshotIds)
                 .condition("companyUserGroupId", tenantId).condition("omsRestSourceConfigId", configId).useCache(false).list() : []
         Map<String, Object> byId = rows.collectEntries { [(it.snapshotId as String): it] }
         List<String> missing = snapshotIds.findAll { !byId.containsKey(it) }
         if (missing) {
-            return [ok: false, snapshots: [], errors: ["The open-order snapshot ${missing.join(', ')} of HotWax connection ${configId} is gone or another's, so what changed since cannot be said.".toString()]] as Map<String, Object>
+            return [ok: false, basisUnusable: true, snapshots: [], errors: ["The open-order snapshot ${missing.join(', ')} of HotWax connection ${configId} is gone or another's, so what changed since cannot be said.".toString()]] as Map<String, Object>
         }
         List<Map> snapshots = snapshotIds.collect { String id ->
             def row = byId[id]
             [snapshotId: id, fromMillis: ((Timestamp) row.fromDate).time, openOrders: OmsOpenOrderSnapshots.fromJson((String) row.openOrdersJson)]
         }
-        return [ok: true, snapshots: snapshots, errors: []] as Map<String, Object>
+        return [ok: true, basisUnusable: false, snapshots: snapshots, errors: []] as Map<String, Object>
     }
 
     /**
-     * What changed since the basis marks, against today's snapshot (taken or reused). [ok, orderIds, changeMark (today's
-     * snapshot), calls, errors]. fromMillis is today's snapshot's window start; null takes the first basis's.
+     * What changed since the basis marks, against today's snapshot (taken or reused): the orders that left a basis or whose
+     * lines moved, and those imported late (in today's, in no basis, placed before changedSinceMillis; none when it is
+     * null). [ok, basisUnusable, orderIds, changeMark (today's snapshot), calls, errors]. fromMillis is today's snapshot's
+     * window start; null takes the first basis's.
+     *
+     * basisUnusable (with ok=false, no HotWax call) when no mark is given, a basis is gone or another's (load), or a basis
+     * covers a narrower window than today's (its fromDate is later: the orders between were never in it, so their changes
+     * cannot be told). A caller can then read its whole window instead. A HotWax failure is ok=false, basisUnusable=false.
      */
     static Map<String, Object> changedSince(def ec, Object sourceConfig, String configId, String tenantId, List<String> basisMarks,
-                                            Long fromMillis, long nowMillis) {
-        if (!basisMarks) return [ok: false, orderIds: [], changeMark: null, calls: 0, errors: [CHANGED_READ_NEEDS_MARK]] as Map<String, Object>
+                                            Long fromMillis, Long changedSinceMillis, long nowMillis) {
+        Map<String, Object> failed = [ok: false, basisUnusable: false, orderIds: [], changeMark: null, calls: 0] as Map<String, Object>
+        if (!basisMarks) return failed + [basisUnusable: true, errors: [CHANGED_READ_NEEDS_MARK]]
         Map basis = load(ec, tenantId, configId, basisMarks)
-        if (!basis.ok) return [ok: false, orderIds: [], changeMark: null, calls: 0, errors: basis.errors] as Map<String, Object>
-        long from = fromMillis != null ? fromMillis : (long) ((Map) ((List) basis.snapshots).first()).fromMillis
+        if (!basis.ok) return failed + [basisUnusable: basis.basisUnusable == true, errors: basis.errors]
+        List<Map> snapshots = (List<Map>) basis.snapshots
+        long from = fromMillis != null ? fromMillis : (long) snapshots.first().fromMillis
+        Map narrow = snapshots.find { (long) it.fromMillis > from }
+        if (narrow) {
+            return failed + [basisUnusable: true, errors: [("The open-order snapshot ${narrow.snapshotId} holds orders placed from " +
+                    "${java.time.Instant.ofEpochMilli((long) narrow.fromMillis)}, later than this read's window start " +
+                    "${java.time.Instant.ofEpochMilli(from)}, so what changed since cannot be said.").toString()]]
+        }
         Map today = takeOrReuse(ec, sourceConfig, configId, tenantId, from, nowMillis)
-        if (!today.ok) return [ok: false, orderIds: [], changeMark: null, calls: today.calls ?: 0, errors: today.errors] as Map<String, Object>
-        List<String> orderIds = OmsOpenOrderSnapshots.changedOrderIds(((List<Map>) basis.snapshots).collect { (Map) it.openOrders },
-                (Map) today.openOrders)
-        return [ok: true, orderIds: orderIds, changeMark: today.snapshotId, calls: today.calls ?: 0, errors: []] as Map<String, Object>
+        if (!today.ok) return failed + [calls: today.calls ?: 0, errors: today.errors]
+        List<String> orderIds = OmsOpenOrderSnapshots.changedSince(snapshots.collect { (Map) it.openOrders }, (Map) today.openOrders,
+                changedSinceMillis)
+        return [ok: true, basisUnusable: false, orderIds: orderIds, changeMark: today.snapshotId, calls: today.calls ?: 0,
+                errors: []] as Map<String, Object>
     }
 
     /**
@@ -133,7 +148,8 @@ class OmsOpenOrderSnapshotStore {
      * the window reads it whole.
      */
     static Map<String, Object> forExtract(def ec, Map context, Object sourceConfig, String configId, long nowMillis = System.currentTimeMillis()) {
-        boolean byChange = OmsExtractSupport.changedSinceMillis(context.get("changedSince")) != null
+        Long changedSinceMillis = OmsExtractSupport.changedSinceMillis(context.get("changedSince"))
+        boolean byChange = changedSinceMillis != null
         boolean take = context.get("takeChangeMark") == true || normalize(context.get("takeChangeMark"))?.toLowerCase() in ["true", "y"]
         Map<String, Object> none = [errors: [], warnings: [], changedOrderIds: null, changeMark: null] as Map<String, Object>
         if (!byChange && !take) return none
@@ -145,7 +161,8 @@ class OmsOpenOrderSnapshotStore {
                 : OmsExtractSupport.parseWindowMillis(context.get("windowStart"), "windowStart", errors)
         if (errors) return none + [errors: errors]
         if (byChange) {
-            Map changed = changedSince(ec, sourceConfig, configId, tenantId, basisMarks, fromMillis, nowMillis)
+            // a basis unusable here is still a failure: core sends only marks of reads over this window
+            Map changed = changedSince(ec, sourceConfig, configId, tenantId, basisMarks, fromMillis, changedSinceMillis, nowMillis)
             if (!changed.ok) return none + [errors: changed.errors]
             return none + [changedOrderIds: changed.orderIds, changeMark: changed.changeMark]
         }

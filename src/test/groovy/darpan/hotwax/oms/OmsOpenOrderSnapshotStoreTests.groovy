@@ -41,6 +41,8 @@ class OmsOpenOrderSnapshotStoreTests {
     /** What the scripted HotWax holds now: orderId -> [seq: statusId]; null fails every call. */
     private Map<String, Map<String, String>> hotwax = [:]
     private int calls = 0
+    /** orderId -> orderDate where it is not Dec 2. */
+    private Map<String, String> placed = [:]
 
     @BeforeAll
     void setup() {
@@ -63,6 +65,7 @@ class OmsOpenOrderSnapshotStoreTests {
     void scriptHotWax() {
         hotwax = [M1: ["00001": "ITEM_APPROVED", "00002": "ITEM_APPROVED"], M2: ["00001": "ITEM_APPROVED"], M3: ["00001": "ITEM_APPROVED"]]
         calls = 0
+        placed = [:]
         OmsOpenOrderSnapshots.setClientFactory { Map config -> new HotWax(this) }
         // as in production: the extracts and read#HotWaxOmsChangedOrderIds run under the run's disabled authz
         ec.artifactExecution.disableAuthz()
@@ -95,7 +98,7 @@ class OmsOpenOrderSnapshotStoreTests {
                 nodes = asked.collectMany { String id -> (t.hotwax[id] ?: [:]).collect { seq, status -> [orderId: id, orderItemSeqId: seq, statusId: status] } }
             } else {
                 root = "orders"
-                nodes = t.hotwax.keySet().collect { [orderId: it, statusId: "ORDER_APPROVED", orderDate: "2026-12-02T10:00:00Z"] }
+                nodes = t.hotwax.keySet().collect { [orderId: it, statusId: "ORDER_APPROVED", orderDate: t.placed[it] ?: "2026-12-02T10:00:00Z"] }
             }
             return [data: [(root): [edges: nodes.collect { [node: it] }, pageInfo: [hasNextPage: false, endCursor: null]]], errors: [], extensions: [:]]
         }
@@ -113,7 +116,8 @@ class OmsOpenOrderSnapshotStoreTests {
         assertEquals(new Timestamp(DEC_1), row.fromDate)
         assertEquals(3, row.orderCount)
         assertEquals([M1: "00001:ITEM_APPROVED,00002:ITEM_APPROVED", M2: "00001:ITEM_APPROVED", M3: "00001:ITEM_APPROVED"],
-                OmsOpenOrderSnapshots.fromJson((String) row.openOrdersJson))
+                OmsOpenOrderSnapshots.fromJson((String) row.openOrdersJson).collectEntries { k, v -> [(k): v.lines] })
+        assertEquals("2026-12-02T10:00:00Z", OmsOpenOrderSnapshots.fromJson((String) row.openOrdersJson).M1.orderDate, "each order's orderDate is kept")
 
         calls = 0
         Map later = OmsOpenOrderSnapshotStore.takeOrReuse(ec, CONFIG, CFG, TENANT, DEC_1, DEC_4_9AM + 5 * HOUR)
@@ -162,7 +166,7 @@ class OmsOpenOrderSnapshotStoreTests {
         hotwax.M2 = ["00001": "ITEM_CANCELLED"]              // a line moved
         hotwax.M9 = ["00001": "ITEM_APPROVED"]               // placed since: read by orderDate, not here
 
-        Map changed = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [basis], null, DEC_4_9AM + 24 * HOUR)
+        Map changed = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [basis], null, null, DEC_4_9AM + 24 * HOUR)
 
         assertTrue(changed.ok, "${changed.errors}")
         assertEquals(["M1", "M2"], changed.orderIds)
@@ -176,13 +180,54 @@ class OmsOpenOrderSnapshotStoreTests {
         String otherConnection = (String) OmsOpenOrderSnapshotStore.takeOrReuse(ec, CONFIG + [omsRestSourceConfigId: "SNAP_CFG_2"],
                 "SNAP_CFG_2", TENANT, DEC_1, DEC_4_9AM).snapshotId
         [theirs, otherConnection, "NO_SUCH_SNAPSHOT"].each { String mark ->
-            Map changed = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [mark], DEC_1, DEC_4_9AM + 24 * HOUR)
+            Map changed = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [mark], DEC_1, null, DEC_4_9AM + 24 * HOUR)
             assertFalse(changed.ok, mark)
+            assertEquals(true, changed.basisUnusable, mark)
             assertEquals([], changed.orderIds)
             assertTrue(changed.errors[0].toString().contains("is gone or another's"), "${changed.errors}")
         }
         assertEquals([OmsOpenOrderSnapshotStore.CHANGED_READ_NEEDS_MARK],
-                OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [], DEC_1, DEC_4_9AM).errors)
+                OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [], DEC_1, null, DEC_4_9AM).errors)
+    }
+
+    @Test
+    void aBasisOfANarrowerWindowIsUnusableAndNothingIsAsked() {
+        hotwax.keySet().each { placed[it] = "2026-12-03T12:00:00Z" }   // inside the narrow play's window
+        String narrow = (String) OmsOpenOrderSnapshotStore.takeOrReuse(ec, CONFIG, CFG, TENANT, DEC_1 + 48 * HOUR, DEC_4_9AM).snapshotId
+        assertNotNull(narrow)
+        calls = 0
+        Map changed = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [narrow], DEC_1, null, DEC_4_9AM + 24 * HOUR)
+        assertFalse(changed.ok)
+        assertEquals(true, changed.basisUnusable)
+        assertTrue(changed.errors[0].toString().contains("later than this read's window start"), "${changed.errors}")
+        assertEquals(0, calls, "no snapshot is taken against a basis that cannot be compared")
+    }
+
+    @Test
+    void aHotWaxFailureIsNotAnUnusableBasis() {
+        String basis = (String) OmsOpenOrderSnapshotStore.takeOrReuse(ec, CONFIG, CFG, TENANT, DEC_1, DEC_4_9AM).snapshotId
+        hotwax = null
+        Map changed = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [basis], DEC_1, null, DEC_4_9AM + 24 * HOUR)
+        assertFalse(changed.ok)
+        assertEquals(false, changed.basisUnusable)
+        assertTrue(changed.errors[0].toString().contains("[TRANSIENT]"), "${changed.errors}")
+    }
+
+    @Test
+    void anOrderImportedLateWithAnOldDateIsAnsweredANewOneIsNot() {
+        String basis = (String) OmsOpenOrderSnapshotStore.takeOrReuse(ec, CONFIG, CFG, TENANT, DEC_1, DEC_4_9AM).snapshotId
+        hotwax.L1 = ["00001": "ITEM_APPROVED"]
+        placed.L1 = "2026-12-02T08:00:00Z"                   // created in HotWax after the basis, dated Dec 2
+        hotwax.N1 = ["00001": "ITEM_APPROVED"]
+        placed.N1 = "2026-12-05T08:00:00Z"                   // placed after the recent start: the recent read holds it
+        long recentStart = DEC_4_9AM
+
+        Map changed = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [basis], DEC_1, recentStart, DEC_4_9AM + 24 * HOUR)
+        assertTrue(changed.ok, "${changed.errors}")
+        assertEquals(["L1"], changed.orderIds)
+
+        Map noSince = OmsOpenOrderSnapshotStore.changedSince(ec, CONFIG, CFG, TENANT, [basis], DEC_1, null, DEC_4_9AM + 25 * HOUR)
+        assertEquals([], noSince.orderIds, "without changedSince no late import is answered")
     }
 
     // ---- the extracts' half ------------------------------------------------------------------------------------------

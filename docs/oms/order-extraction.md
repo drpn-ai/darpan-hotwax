@@ -84,7 +84,8 @@ selected would set nothing aside.
   changed again. What changed comes from open-order snapshots (`OmsOpenOrderSnapshots`): the
   window's open orders and their line statuses, kept as `HotWaxOmsOpenOrderSnapshot` rows. An order
   that left the basis snapshot (completed or cancelled since) or whose lines differ from today's
-  snapshot changed. `changedSince` without `changeMarkSince` is refused.
+  snapshot changed, and so did one imported late: in today's snapshot, in no basis, and placed
+  before `changedSince`. `changedSince` without `changeMarkSince` is refused.
 - `takeChangeMark` (+ `changeMarkFromDate`, the audit window's start; DAR-BE-455): take, or reuse
   within six hours, today's snapshot before the read and answer its id as `changeMark`, the basis
   the next read sends back. Snapshots older than 45 days are deleted when a new one is written.

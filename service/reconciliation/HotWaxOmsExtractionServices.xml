@@ -491,10 +491,11 @@
             allow-remote="false" authenticate="true"
             location="component://darpan-hotwax/src/main/groovy/darpan/hotwax/reconciliation/lookup/readOmsChangedOrderIds.groovy">
         <description>DAR-BE-320 / DAR-BE-455. The HotWax orders that changed since the basis read: those that left its open-order
-            snapshot (completed or cancelled since) or whose lines' statuses differ from it, against today's snapshot (taken,
-            or one taken within six hours reused), any order date in the snapshots' window. A NetSuite audit read by change
-            asks it before its query, so a line HotWax cancelled is read again although no NetSuite stamp moved. A failed
-            read (a basis gone, HotWax not read whole) returns ok=false and no ids.</description>
+            snapshot (completed or cancelled since), whose lines' statuses differ from it, or that were imported late (in
+            today's snapshot, in no basis, placed before changedSince), against today's snapshot (taken, or one taken within
+            six hours reused), any order date in the snapshots' window. A NetSuite audit read by change asks it before its
+            query, so a line HotWax cancelled is read again although no NetSuite stamp moved. A failed read returns ok=false
+            and no ids; basisUnusable says the basis could not be compared (a caller reads its whole window instead).</description>
         <in-parameters>
             <parameter name="omsRestSourceConfigId" required="true"/>
             <parameter name="changeMarkSince" required="true"><description>Comma-separated change marks of the basis read(s).</description></parameter>
@@ -502,6 +503,9 @@
                 start); absent, the first basis snapshot's.</description></parameter>
             <parameter name="takeChangeMark" type="Boolean" default="false"><description>Answer today's snapshot as changeMark.
                 It is taken either way (the comparison needs it) and always answered.</description></parameter>
+            <parameter name="changedSince" type="Timestamp"><description>The read's recent start: orders in today's snapshot, in no
+                basis and placed before it are answered (imported late, so in no recent read). Orders placed on or after it are
+                not (the recent read holds them). Absent, no late import is answered.</description></parameter>
             <parameter name="companyUserGroupId">
                 <description>Trusted run owner tenant; when present, config access is checked against it
                     instead of a user-session active tenant, and the snapshots are this tenant's.</description>
@@ -509,6 +513,9 @@
         </in-parameters>
         <out-parameters>
             <parameter name="ok" type="Boolean"/>
+            <parameter name="basisUnusable" type="Boolean"><description>With ok=false: a basis snapshot is gone (pruned), another
+                tenant's or connection's, or covers a narrower window than today's, so nothing was compared. False on a HotWax
+                failure.</description></parameter>
             <parameter name="orderIds" type="List"/>
             <parameter name="changeMark"><description>Today's open-order snapshot id.</description></parameter>
             <parameter name="calls" type="Integer"><description>HotWax pages asked for today's snapshot (0 when reused).</description></parameter>
