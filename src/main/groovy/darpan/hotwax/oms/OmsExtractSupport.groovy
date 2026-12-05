@@ -66,7 +66,6 @@ class OmsExtractSupport {
             "readTimeoutSeconds",
             "isActive",
             "canReadOrders",
-            "changedReadLookbackDays",
             "createdDate",
             "lastUpdatedDate",
     ]
@@ -356,8 +355,6 @@ class OmsExtractSupport {
                 readTimeoutSeconds   : normalizeInt(config.readTimeoutSeconds, 60),
                 isActive             : normalizeBool(config.isActive, true) ? "Y" : "N",
                 canReadOrders        : normalizeBool(config.canReadOrders, true),
-                // DAR-BE-455: the look-back an audit reads when this HotWax cannot say what changed; blank reads as 7.
-                changedReadLookbackDays: OmsChangedReadSupport.lookbackDays(config.changedReadLookbackDays),
                 createdDate          : config.createdDate,
                 lastUpdatedDate      : config.lastUpdatedDate,
         ]

@@ -175,8 +175,7 @@ class OmsGqlQueries {
         double perOrder = perOrderCost(slots, extraScalars, nested, slotCost)
         int budget = QUERY_COST_BUDGET
         int pageSize = Math.max(1, Math.min(MAX_PAGE_SIZE, (int) Math.floor((budget - PAGE_OVERHEAD) / perOrder)))
-        int estimatedCost = estimatedPageCost(pageSize, slots, extraScalars, nested, slotCost)
-        int reservation = Math.min(budget + 50, estimatedCost + 50)
+        int reservation = Math.min(budget + 50, estimatedPageCost(pageSize, slots, extraScalars, nested, slotCost) + 50)
 
         String selection = (scalars as List).join(" ") +
                 "\n      paymentPreferences(first: ${slots}) { ${slotFields.join(' ')} }" +
@@ -189,7 +188,7 @@ class OmsGqlQueries {
     pageInfo { hasNextPage endCursor }
   }
 }"""
-        return [document: document, pageSize: pageSize, reservation: reservation, estimatedCost: estimatedCost, paymentSlots: slots, paymentRefNums: refNums,
+        return [document: document, pageSize: pageSize, reservation: reservation, paymentSlots: slots, paymentRefNums: refNums,
                 itemQuantity: wanted.contains(ITEM_QUANTITY_FIELD), orderItems: wanted.contains(ORDER_ITEMS_FIELD)]
     }
 

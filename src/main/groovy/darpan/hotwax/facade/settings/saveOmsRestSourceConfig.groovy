@@ -21,9 +21,6 @@ Integer connectTimeoutValue = normalizeInt(connectTimeoutSeconds, 30)
 Integer readTimeoutValue = normalizeInt(readTimeoutSeconds, 60)
 String isActiveValue = normalizeBool(isActive, true) ? "Y" : "N"
 String canReadOrdersValue = normalizeBool(canReadOrders, true) ? "Y" : "N"
-// DAR-BE-455: changed only when sent (the connection form does not send it), so an edit keeps the stored look-back.
-Integer changedReadLookbackValue = changedReadLookbackDays == null || changedReadLookbackDays.toString().trim().isEmpty() ? null :
-        normalizeInt(changedReadLookbackDays, -1)
 String activeTenantUserGroupId = TenantAccessSupport.currentActiveTenantUserGroupId(ec)
 // DAR-OPS-029 S40c (OC172/C4): the one refusal the app answers with its own confirm, so it carries a reason code.
 final String HEADERS_NOT_CARRIED = "HEADERS_NOT_CARRIED"
@@ -52,9 +49,6 @@ String timeZoneError = TenantAccessSupport.validateTimeZone(timeZoneValue)
 if (timeZoneError) ec.message.addError(timeZoneError)
 if (!["NONE", "BASIC", "BEARER", "API_KEY"].contains(authTypeValue)) {
     ec.message.addError("Auth Type must be NONE, BASIC, BEARER, or API_KEY.")
-}
-if (changedReadLookbackValue != null && (changedReadLookbackValue < 1 || changedReadLookbackValue > 31)) {
-    ec.message.addError("Changed-read look-back must be 1 to 31 days.")
 }
 if (connectTimeoutValue <= 0) connectTimeoutValue = 30
 if (readTimeoutValue <= 0) readTimeoutValue = 60
@@ -161,10 +155,6 @@ if (!ec.message.hasError()) {
                 createdDate           : existingConfig?.createdDate ?: ec.user.nowTimestamp,
                 lastUpdatedDate       : ec.user.nowTimestamp,
         ]
-
-        if (changedReadLookbackValue != null) configMap.changedReadLookbackDays = changedReadLookbackValue
-        // safeConfigMap reads the stored look-back when this save did not send one
-        else if (existingConfig != null) configMap.changedReadLookbackDays = existingConfig.changedReadLookbackDays
 
         if (passwordValue) configMap.password = passwordValue
         else if (storedPassword) configMap.password = storedPassword
