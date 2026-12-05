@@ -35,4 +35,34 @@
         </relationship>
     </entity>
 
+    <entity entity-name="HotWaxOmsOpenOrderSnapshot" package="darpan.hotwax" use="transactional">
+        <description>DAR-BE-455. The open HotWax sales orders of one connection placed since fromDate (an audit window's first
+            day) and each one's item statuses, as read at takenStamp. An audit morning's checks share one (reused for six
+            hours); the next morning's read compares its own with it to find the older orders that completed, were
+            cancelled or had a line move (OmsOpenOrderSnapshots.changedOrderIds). Its id is the extract's opaque change mark.
+            Rows older than 45 days for the same tenant and connection are deleted when a new one is written.</description>
+        <field name="snapshotId" type="id" is-pk="true"/>
+        <field name="companyUserGroupId" type="id" not-null="true"/>
+        <field name="omsRestSourceConfigId" type="id" not-null="true"/>
+        <field name="fromDate" type="date-time" not-null="true">
+            <description>The first instant of the orders read (the audit window's start); thru is takenStamp.</description>
+        </field>
+        <field name="takenStamp" type="date-time" not-null="true"/>
+        <field name="orderCount" type="number-integer"/>
+        <field name="openOrdersJson" type="text-very-long">
+            <description>{"orderId": "01:ITEM_APPROVED,02:ITEM_COMPLETED"}: each open order's lines, seq ascending.</description>
+        </field>
+
+        <relationship type="one" title="Company" related="moqui.security.UserGroup" short-alias="company">
+            <key-map field-name="companyUserGroupId" related-field-name="userGroupId"/>
+        </relationship>
+        <!-- no foreign key: a binned connection's purge must not wait on its snapshots, which age out on their own -->
+        <relationship type="one-nofk" related="darpan.hotwax.HotWaxOmsRestSourceConfig" short-alias="sourceConfig"/>
+        <index name="HW_OPEN_ORD_SNAP_KEY">
+            <index-field name="companyUserGroupId"/>
+            <index-field name="omsRestSourceConfigId"/>
+            <index-field name="fromDate"/>
+        </index>
+    </entity>
+
 </entities>
