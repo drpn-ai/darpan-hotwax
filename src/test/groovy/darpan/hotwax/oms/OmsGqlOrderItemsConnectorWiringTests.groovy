@@ -26,12 +26,6 @@ class OmsGqlOrderItemsConnectorWiringTests {
     private static final String ENUMS = "../darpan/data/DarpanSystemSourceSeedData.xml"
     private static final String SERVICES = "service/reconciliation/HotWaxOmsExtractionServices.xml"
     private static final String SCRIPT = "src/main/groovy/darpan/hotwax/reconciliation/automation/extractOmsGqlOrderItems.groovy"
-    /**
-     * Connector fields on main that no shipped upgrade pack carries yet, left out of the pack comparison until the next cut
-     * ships them. RELEASE STEP (DAR-REL-007): the cut's upgrade pack restates the OMS_GQL and OMS_ORDER_ITEMS_GQL rows with
-     * these fields, and this set is emptied in the same release commit (as TenantOwnedEntityFilterContractTests.PENDING_NEXT_PACK).
-     */
-    static final Set<String> PENDING_NEXT_PACK_FIELDS = ["changedReadSupportServiceName"].asImmutable() as Set<String>  // DAR-BE-455
 
     private static Map<String, String> connector(String path, String systemEnumId) {
         def row = new XmlSlurper().parse(file(path)).'**'.find {
@@ -70,7 +64,7 @@ class OmsGqlOrderItemsConnectorWiringTests {
         // Since 3.3.0 upgrade-data.xml is only the release delta: read each row from the newest pack carrying it, and compare
         // only fields the SourceSystemConnector entity still has (old packs carry removed columns such as lookupMaxIds).
         assertTrue(OmsGqlReturnsConnectorWiringTests.shippedEnum("OMS_ORDER_ITEMS_GQL"))
-        Set<String> entityFields = OmsGqlReturnsConnectorWiringTests.connectorEntityFields() - PENDING_NEXT_PACK_FIELDS
+        Set<String> entityFields = OmsGqlReturnsConnectorWiringTests.connectorEntityFields()
         assertEquals(connector(SEED, "OMS_ORDER_ITEMS_GQL").findAll { entityFields.contains(it.key) },
                 OmsGqlReturnsConnectorWiringTests.shippedConnector("OMS_ORDER_ITEMS_GQL").findAll { entityFields.contains(it.key) })
     }
