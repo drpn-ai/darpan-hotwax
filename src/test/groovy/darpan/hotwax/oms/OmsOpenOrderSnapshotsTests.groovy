@@ -69,6 +69,10 @@ class OmsOpenOrderSnapshotsTests {
         return [orderId: orderId, orderItemSeqId: seq, statusId: status, shipGroupSeqId: "00001"]
     }
 
+    private static Map<String, String> lines(Map<String, Map<String, String>> snapshot) {
+        return snapshot.collectEntries { k, v -> [(k): v.lines] } as Map<String, String>
+    }
+
     @AfterEach
     void resetSeams() {
         OmsOpenOrderSnapshots.resetForTests()
@@ -81,10 +85,11 @@ class OmsOpenOrderSnapshotsTests {
         SnapshotClient c = new SnapshotClient([ids.take(100).collect { open(it) }, ids.drop(100).collect { open(it, "ORDER_HOLD") }], items)
         Map pagination = [lookupCalls: 0]
 
-        Map<String, String> snapshot = OmsOpenOrderSnapshots.take(c, DEC_1, DEC_5, pagination)
+        Map<String, Map<String, String>> snapshot = OmsOpenOrderSnapshots.take(c, DEC_1, DEC_5, pagination)
 
         assertEquals(150, snapshot.size())
-        assertEquals("00001:ITEM_APPROVED,00002:ITEM_COMPLETED", snapshot["M1001"], "lines seq ascending, whatever order HotWax answered")
+        assertEquals([orderDate: "2026-12-02T10:00:00Z", lines: "00001:ITEM_APPROVED,00002:ITEM_COMPLETED"], snapshot["M1001"],
+                "each order keeps its orderDate, and its lines seq ascending whatever order HotWax answered")
         List<Map> orderCalls = c.calls.findAll { it.root == "orders" }
         assertEquals(2, orderCalls.size(), "every orders page is followed")
         assertEquals("1", orderCalls[1].variables.after)
@@ -102,7 +107,7 @@ class OmsOpenOrderSnapshotsTests {
     @Test
     void anOpenOrderWithNoLineAnsweredIsKeptWithNone() {
         SnapshotClient c = new SnapshotClient([[open("M1"), open("M2")]], [M1: [item("M1", "00001", "ITEM_APPROVED")]])
-        assertEquals([M1: "00001:ITEM_APPROVED", M2: ""], OmsOpenOrderSnapshots.take(c, DEC_1, DEC_5, [:]))
+        assertEquals([M1: "00001:ITEM_APPROVED", M2: ""], lines(OmsOpenOrderSnapshots.take(c, DEC_1, DEC_5, [:])))
     }
 
     @Test
@@ -167,7 +172,7 @@ class OmsOpenOrderSnapshotsTests {
                 return super.execute(document, variables, reservation)
             }
         }
-        assertEquals([M1: "00001:ITEM_APPROVED"], OmsOpenOrderSnapshots.take(c, DEC_1, DEC_5, [:]))
+        assertEquals([M1: "00001:ITEM_APPROVED"], lines(OmsOpenOrderSnapshots.take(c, DEC_1, DEC_5, [:])))
         assertEquals(50, c.calls.find { it.root == "orders" }.variables.first)
     }
 
@@ -176,7 +181,7 @@ class OmsOpenOrderSnapshotsTests {
         List<Map> seen = []
         OmsOpenOrderSnapshots.setClientFactory { Map config -> seen.add(config); new SnapshotClient([[open("M9")]], [M9: [item("M9", "00001", "ITEM_APPROVED")]]) }
         Map pagination = [lookupCalls: 0]
-        assertEquals([M9: "00001:ITEM_APPROVED"], OmsOpenOrderSnapshots.take(CONFIG, DEC_1, DEC_5, pagination))
+        assertEquals([M9: "00001:ITEM_APPROVED"], lines(OmsOpenOrderSnapshots.take(CONFIG, DEC_1, DEC_5, pagination)))
         assertEquals("TEST_CFG", seen[0].omsRestSourceConfigId)
         assertEquals(2, pagination.lookupCalls)
     }
@@ -218,8 +223,76 @@ class OmsOpenOrderSnapshotsTests {
 
     @Test
     void aSnapshotRoundTripsThroughItsStoredJson() {
-        Map<String, String> snapshot = new TreeMap([M2: "", M1: "00001:ITEM_APPROVED"])
+        Map snapshot = [M1: [orderDate: "2026-12-02T10:00:00Z", lines: "00001:ITEM_APPROVED"], M2: [orderDate: null, lines: ""]]
         assertEquals(snapshot, OmsOpenOrderSnapshots.fromJson(OmsOpenOrderSnapshots.toJson(snapshot)))
+        assertEquals([M1: [orderDate: null, lines: "00001:ITEM_APPROVED"]], OmsOpenOrderSnapshots.fromJson('{"M1":"00001:ITEM_APPROVED"}'),
+                "a lines-only entry (stored before orderDates were kept) reads with no orderDate")
         assertThrows(IllegalStateException) { OmsOpenOrderSnapshots.fromJson("[1,2]") }
+    }
+
+    /**
+     * HotWax pages orders keyset by orderId: a live NEC endCursor decodes to "S:" + base64(the page's last orderId). The
+     * snapshot sends each endCursor back verbatim as `after` and never counts an offset, so an order completing between two
+     * pages (gone from the second) moves no open order past the cursor.
+     */
+    @Test
+    void theOpenOrdersArePagedByTheCursorHotWaxGivesKeysetByOrderId() {
+        String afterM2 = "S:" + "M2".bytes.encodeBase64().toString()
+        List<Map> asked = []
+        OmsGqlClient c = new OmsGqlClient(CONFIG, { String u, Map h, String b -> [statusCode: 200, body: "{}"] }) {
+            @Override
+            Map execute(String document, Map variables, int reservation) {
+                asked.add(variables)
+                if (document.contains("orderItems(")) {
+                    return [data: [orderItems: [edges: [], pageInfo: [hasNextPage: false]]], errors: [], extensions: [:]]
+                }
+                // M1 and M2 on the first page; M3 completed meanwhile, so the page after M2 starts at M4
+                List<Map> nodes = variables.after == afterM2 ? [open("M4")] : [open("M1"), open("M2")]
+                boolean more = variables.after != afterM2
+                return [data: [orders: [edges: nodes.collect { [node: it] }, pageInfo: [hasNextPage: more, endCursor: more ? afterM2 : null]]],
+                        errors: [], extensions: [:]]
+            }
+        }
+        assertEquals(["M1", "M2", "M4"], OmsOpenOrderSnapshots.take(c, DEC_1, DEC_5, [:]).keySet() as List)
+        assertEquals([null, afterM2], asked.findAll { (it.q as String).startsWith("orderTypeId:") }*.after, "the cursor is HotWax's, sent back as given")
+    }
+
+    // ---- orders imported late: in today's snapshot, in no basis, placed before the read's recent start ------------------
+
+    private static final long DEC_4 = Instant.parse("2026-12-04T05:00:00Z").toEpochMilli()
+
+    @Test
+    void aLateImportWithAnOldOrderDateIsAnswered() {
+        Map basis = [M1: [orderDate: "2026-12-02T10:00:00Z", lines: "00001:ITEM_APPROVED"]]
+        Map today = basis + [L1: [orderDate: "2026-12-02T09:00:00Z", lines: "00001:ITEM_APPROVED"]]
+        assertEquals(["L1"], OmsOpenOrderSnapshots.lateImports([basis], today, DEC_4),
+                "created after the basis with a Dec 2 orderDate: in no basis and before the recent read")
+        assertEquals(["L1"], OmsOpenOrderSnapshots.changedSince([basis], today, DEC_4))
+    }
+
+    @Test
+    void aNewOrderWithARecentOrderDateIsNotAnswered() {
+        Map basis = [M1: [orderDate: "2026-12-02T10:00:00Z", lines: "00001:ITEM_APPROVED"]]
+        Map today = basis + [N1: [orderDate: "2026-12-04T05:00:00Z", lines: "00001:ITEM_APPROVED"],
+                             N2: [orderDate: "2026-12-05T08:00:00Z", lines: "00001:ITEM_APPROVED"]]
+        assertEquals([], OmsOpenOrderSnapshots.lateImports([basis], today, DEC_4), "placed on or after the recent start: the recent read holds it")
+    }
+
+    @Test
+    void noChangedSinceOrNoKnownOrderDateNamesNoLateImport() {
+        Map today = [L1: [orderDate: "2026-12-02T09:00:00Z", lines: ""], L2: "00001:ITEM_APPROVED", L3: [orderDate: null, lines: ""]]
+        assertEquals([], OmsOpenOrderSnapshots.lateImports([[:]], today, null))
+        assertEquals(["L1"], OmsOpenOrderSnapshots.lateImports([[:]], today, DEC_4), "an order with no known orderDate is not named")
+    }
+
+    @Test
+    void anOrderInAnyBasisIsNotALateImportAndChangesAreNamedOnce() {
+        Map older = [L1: [orderDate: "2026-12-02T09:00:00Z", lines: "00001:ITEM_CREATED"]]
+        Map basis = [M1: [orderDate: "2026-12-02T10:00:00Z", lines: "00001:ITEM_APPROVED"]]
+        Map today = [L1: [orderDate: "2026-12-02T09:00:00Z", lines: "00001:ITEM_APPROVED"],
+                     L2: [orderDate: "2026-12-03T09:00:00Z", lines: "00001:ITEM_APPROVED"]]
+        assertEquals(["L2"], OmsOpenOrderSnapshots.lateImports([basis, older], today, DEC_4))
+        assertEquals(["M1", "L1", "L2"], OmsOpenOrderSnapshots.changedSince([basis, older], today, DEC_4),
+                "M1 left, L1's line moved, L2 imported late")
     }
 }
