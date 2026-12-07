@@ -53,6 +53,25 @@ class OmsGqlOrderGrainAssembler {
         }
     }
 
+    /**
+     * DAR-BE-457: the Shopify line ids (items' externalId) HotWax has finished shipping, comma-joined and sorted. A line
+     * is completed when at least one of its items is ITEM_COMPLETED and every other is ITEM_COMPLETED or ITEM_CANCELLED,
+     * so a line HotWax split and is still shipping (one item completed, one approved) is not claimed. An item with no
+     * Shopify line is left out. No completed line is ""; items not read (null) claim nothing.
+     */
+    static String completedLineIds(List<Map> items) {
+        if (items == null) return null
+        Map<String, List<String>> statusesByLine = [:]
+        for (Map item : items) {
+            String line = item?.get("externalId")?.toString()?.trim()
+            if (!line) continue
+            statusesByLine.computeIfAbsent(line) { [] }.add(item.get("statusId") as String)
+        }
+        return statusesByLine.findAll { String line, List<String> statuses ->
+            statuses.contains("ITEM_COMPLETED") && statuses.every { it == "ITEM_COMPLETED" || it == "ITEM_CANCELLED" }
+        }.keySet().sort().join(",")
+    }
+
     private static Object toEpochMillis(Object value) {
         if (!(value instanceof CharSequence)) return value
         try { return java.time.Instant.parse(value.toString()).toEpochMilli() } catch (Exception ignored) { return value }

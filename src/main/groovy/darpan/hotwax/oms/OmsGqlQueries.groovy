@@ -67,7 +67,8 @@ class OmsGqlQueries {
      * read by order id (itemQuantity, orderItems), and from a nested list (NESTED_FULL_FLAGS).
      */
     static final Set<String> DERIVED_FIELDS = (["hasPaymentPreference", "paymentMethodTypeIds", "paymentPreferenceSlotsFull",
-            "isCompleted", "isCancelled", "paymentRefNums", ITEM_QUANTITY_FIELD, ORDER_ITEMS_FIELD] + NESTED_FULL_FLAGS.values()) as Set
+            "isCompleted", "isCancelled", "paymentRefNums", ITEM_QUANTITY_FIELD, ORDER_ITEMS_FIELD, COMPLETED_LINE_IDS_FIELD] +
+            NESTED_FULL_FLAGS.values()) as Set
     /**
      * DAR-BE-251: the order's units, the sum of its item rows' quantities (HotWax keeps one row per unit where Shopify has
      * one line of several: #42424EU, 1 line of 8, 8 rows). Equal to Shopify subtotalLineItemsQuantity on 590 of 590 RAILS
@@ -81,6 +82,12 @@ class OmsGqlQueries {
      * audit finding to show. Read by order id once per page, only when a read asks for it, like itemQuantity.
      */
     static final String ORDER_ITEMS_FIELD = "orderItems"
+    /**
+     * DAR-BE-457 (Aditi: "you should check item fulfilments too"): the Shopify lines HotWax has finished shipping, from
+     * the same items read as orderItems (OmsGqlOrderGrainAssembler.completedLineIds), compared against Shopify
+     * closedLineIds so a partly shipped order's shipped lines are checked too.
+     */
+    static final String COMPLETED_LINE_IDS_FIELD = "completedLineIds"
     /**
      * DAR-BE-151: the raw OPP rows themselves, kept for the conclusion brain's order-payments question (a tender taken and
      * given back is two rows). Always selected; asking for them widens the read to six slots, like paymentRefNums.
@@ -189,7 +196,8 @@ class OmsGqlQueries {
   }
 }"""
         return [document: document, pageSize: pageSize, reservation: reservation, paymentSlots: slots, paymentRefNums: refNums,
-                itemQuantity: wanted.contains(ITEM_QUANTITY_FIELD), orderItems: wanted.contains(ORDER_ITEMS_FIELD)]
+                itemQuantity: wanted.contains(ITEM_QUANTITY_FIELD),
+                orderItems: wanted.contains(ORDER_ITEMS_FIELD) || wanted.contains(COMPLETED_LINE_IDS_FIELD)]
     }
 
     /**
@@ -505,11 +513,11 @@ class OmsGqlQueries {
     static boolean sharedOrdersCover(Set<String> requiredFields) {
         // DAR-BE-153: paymentRefNums needs manualRefNum from six slots, which the shared read does not ask for.
         // DAR-BE-251: nor itemQuantity, read from the items only by a read that asks for it.
-        // DAR-BE-368: nor orderItems, read the same way.
+        // DAR-BE-368: nor orderItems, read the same way; DAR-BE-457: nor completedLineIds, derived from them.
         // S99-025: a list's full flag is covered exactly when its list is.
         Map<String, String> listOfFlag = NESTED_FULL_FLAGS.collectEntries { k, v -> [(v): k] }
         return (requiredFields ?: []).collect { listOfFlag[it] ?: it }.every { it != "paymentRefNums" && it != ITEM_QUANTITY_FIELD &&
-                it != ORDER_ITEMS_FIELD && (ALWAYS_FIELDS.contains(it) || SHARED_ORDER_FIELDS.contains(it) || DERIVED_FIELDS.contains(it)) }
+                it != ORDER_ITEMS_FIELD && it != COMPLETED_LINE_IDS_FIELD && (ALWAYS_FIELDS.contains(it) || SHARED_ORDER_FIELDS.contains(it) || DERIVED_FIELDS.contains(it)) }
     }
 
     // DAR-BE-116: the items an ORDER_LINE_UNIT extract flattens, asked by orderId in batches (nesting

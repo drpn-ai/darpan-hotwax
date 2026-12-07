@@ -237,3 +237,52 @@ class OmsGqlOrderGrainAssemblerTests {
                 "an empty list is not cut short, and an unread one claims nothing: ${out[2]}")
     }
 }
+
+/**
+ * DAR-BE-457 (Aditi: "you should check item fulfilments too"): the Shopify lines HotWax has finished shipping, from the
+ * order's items (externalId = the Shopify line id), compared by "closedLineIds contains all completedLineIds".
+ */
+class OmsCompletedLineIdsTests {
+
+    private static Map item(Object line, String status, String seq = null) {
+        return [externalId: line, statusId: status, orderItemSeqId: seq]
+    }
+
+    @Test void aLineWhoseItemsAreAllCompletedIsCompleted() {
+        assertEquals("11,12", OmsGqlOrderGrainAssembler.completedLineIds([item("12", "ITEM_COMPLETED"), item("11", "ITEM_COMPLETED")]))
+    }
+
+    @Test void anOpenItemKeepsItsLineOut() {
+        assertEquals("11", OmsGqlOrderGrainAssembler.completedLineIds([item("11", "ITEM_COMPLETED"), item("12", "ITEM_APPROVED")]))
+    }
+
+    @Test void aSplitLineStillShippingIsNotClaimed() {
+        // HotWax split line 11 into two items: one shipped, one still approved. Shopify shows it partly fulfilled, rightly.
+        assertEquals("", OmsGqlOrderGrainAssembler.completedLineIds([item("11", "ITEM_COMPLETED", "00101"), item("11", "ITEM_APPROVED", "00102")]))
+    }
+
+    @Test void aCancelledItemBesideACompletedOneLeavesTheLineCompleted() {
+        assertEquals("11", OmsGqlOrderGrainAssembler.completedLineIds([item("11", "ITEM_COMPLETED", "00101"), item("11", "ITEM_CANCELLED", "00102")]))
+    }
+
+    @Test void aLineWithOnlyCancelledItemsIsNotCompleted() {
+        assertEquals("", OmsGqlOrderGrainAssembler.completedLineIds([item("11", "ITEM_CANCELLED")]))
+    }
+
+    @Test void anItemWithNoShopifyLineIsLeftOut() {
+        assertEquals("11", OmsGqlOrderGrainAssembler.completedLineIds([item("11", "ITEM_COMPLETED"), item(null, "ITEM_COMPLETED"), item(" ", "ITEM_COMPLETED")]))
+    }
+
+    @Test void noItemIsEmptyAndItemsNotReadClaimNothing() {
+        assertEquals("", OmsGqlOrderGrainAssembler.completedLineIds([]))
+        assertNull(OmsGqlOrderGrainAssembler.completedLineIds(null))
+    }
+
+    @Test void aRuleReadingCompletedLineIdsReadsTheItems() {
+        // One items read by order id serves it: the plan turns on the same orderItems read, never a second one.
+        Map plan = OmsGqlQueries.orderGrainPagePlan(["completedLineIds"] as Set<String>)
+        assertTrue(plan.orderItems as boolean)
+        assertFalse((plan.document as String).contains("completedLineIds"))
+        assertFalse(OmsGqlQueries.sharedOrdersCover(["completedLineIds"] as Set<String>))
+    }
+}

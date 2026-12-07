@@ -29,6 +29,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue
  */
 class OmsGqlOrdersDataDefinitionTests {
 
+    /**
+     * Fields the coded read derives that the definition does not offer yet, each with why. The DAR-BE-308 cutover adds
+     * them (and this map empties); DataDefinitionDriftGuardTests allows the same differences by these reasons.
+     */
+    static final Map<String, String> CODED_ONLY_FIELDS = [
+            completedLineIds: "DAR-BE-457: the lines whose items are all completed or cancelled with one completed, a grouping over orderItems the derive rows cannot express yet; the cutover needs that derive.",
+    ].asImmutable()
+
     static final Map CONFIG = OmsGqlOrderItemsDataDefinitionTests.CONFIG
     static final List<String> CONNECTION_FIELDS = OmsGqlOrderItemsDataDefinitionTests.CONNECTION_FIELDS
     static final String FROM = "2026-10-01T00:00:00Z"
@@ -291,9 +299,10 @@ class OmsGqlOrdersDataDefinitionTests {
         assertEquals(OmsGqlQueries.exchangeAssocsDocument(), assocs.document)
         assertEquals(OmsGqlQueries.ASSOC_PAGE_SIZE, ((Map) assocs.paging).pageSize)
         assertEquals(OmsGqlQueries.ASSOC_RESERVATION, assocs.reservation)
-        // A rule may read exactly the fields the coded read lets one read.
+        // A rule may read exactly the fields the coded read lets one read, less those only the code derives so far.
         Set<String> offered = (OmsGqlQueries.HEADER_FIELDS + OmsGqlQueries.DERIVED_FIELDS + OmsGqlQueries.NESTED_FIELDS.keySet() +
                 [OmsGqlQueries.RAW_PAYMENTS_FIELD]) as Set<String>
+        offered.removeAll(CODED_ONLY_FIELDS.keySet())
         assertEquals(offered, (((List<Map>) d.steps).find { it.kind == "filter" }.fields as Set))
     }
 

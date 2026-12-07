@@ -310,6 +310,33 @@ class OmsExtractScriptCharacterizationTests {
         assertFalse(order.containsKey("grandTotal"), "the projection still trims what no one asked for")
     }
 
+    /**
+     * DAR-BE-457 (Aditi: "you should check item fulfilments too"): a rule reading completedLineIds turns on the items read by
+     * itself (no withOrderItems) and keeps the field through the run's projection; the items it came from are trimmed. Line
+     * L1 is shipped, L2 split with one item still approved, L3 only cancelled: only L1 is completed.
+     */
+    @Test
+    void gqlOrdersDerivesCompletedLineIdsFromTheItemsWhenARuleReadsThem() {
+        String out = freshOut()
+        serveGql(out, [], [
+                orders         : { Map v -> conn([gqlOrder("G1")]) },
+                orderItemAssocs: { Map v -> conn([]) },
+                orderItems     : { Map v -> conn([
+                        [orderId: "G1", orderItemSeqId: "00101", externalId: "L1", productId: "P1", quantity: 1, statusId: "ITEM_COMPLETED"],
+                        [orderId: "G1", orderItemSeqId: "00102", externalId: "L2", productId: "P1", quantity: 1, statusId: "ITEM_COMPLETED"],
+                        [orderId: "G1", orderItemSeqId: "00103", externalId: "L2", productId: "P1", quantity: 1, statusId: "ITEM_APPROVED"],
+                        [orderId: "G1", orderItemSeqId: "00104", externalId: "L3", productId: "P1", quantity: 1, statusId: "ITEM_CANCELLED"]]) },
+                products       : { Map v -> conn([[productId: "P1", internalName: "CAP-1", productTypeId: "FINISHED_GOOD"]]) },
+        ])
+
+        Map result = extract("HotWaxOmsGqlOrders", baseParams(out) + [keepRecordFields: ["completedLineIds"], readFields: ["completedLineIds"]])
+
+        assertEquals([], result.errors, result.toString())
+        Map order = records(result)[0]
+        assertEquals("L1", order.completedLineIds, order.toString())
+        assertFalse(order.containsKey("orderItems"), "the items are read for the field, not kept: no side asked for them")
+    }
+
     /** DAR-BE-318 (Task 17, Ruling 3b2b-10): a unit carries the order fields its Keep reads; the read writes no side file. */
     @Test
     void gqlOrderItemsCarriesTheOrdersKeepFieldsAndWritesNoSideFile() {

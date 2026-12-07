@@ -55,6 +55,8 @@ class DataDefinitionDriftGuardTests {
             takeChangeMark            : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
             changeMarkFromDate        : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
             changeMarkSince           : "DAR-BE-455: the definition has no changed-since read.",
+            "filterField:completedLineIds": OmsGqlOrdersDataDefinitionTests.CODED_ONLY_FIELDS.completedLineIds,
+            "recordField:completedLineIds": OmsGqlOrdersDataDefinitionTests.CODED_ONLY_FIELDS.completedLineIds,
     ]
     static final Map<String, String> ORDER_ITEMS_ALLOWED = [
             keepRuleFields: "Ruling 3b2b-10: each coded unit carries copies of the order scalars Keep reads; the definition's filter overlays the order level instead.",

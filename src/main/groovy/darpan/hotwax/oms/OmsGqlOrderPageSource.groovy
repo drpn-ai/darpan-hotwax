@@ -420,6 +420,9 @@ class OmsGqlOrderPageSource {
         Map<String, Object> products = OmsGqlReturnsPageSource.products(client, items.collect { it.productId as String }, pagination)
         Map<String, List<Map>> byOrder = items.groupBy { it.orderId as String }
         for (Map order : orders) {
+            // DAR-BE-457: the lines HotWax finished shipping, from these same items.
+            order.put(OmsGqlQueries.COMPLETED_LINE_IDS_FIELD,
+                    OmsGqlOrderGrainAssembler.completedLineIds((byOrder[order.orderId as String] ?: []) as List<Map>))
             order.put(OmsGqlQueries.ORDER_ITEMS_FIELD, (byOrder[order.orderId as String] ?: [])
                     .sort { it.orderItemSeqId as String }
                     .collect { Map item ->
