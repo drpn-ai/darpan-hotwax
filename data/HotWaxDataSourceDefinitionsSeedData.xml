@@ -32,6 +32,11 @@
   of the search, and both decide what the drop rows leave out. Items, orders, order lines, product names and NetSuite ids
   are read per 200 kept returns; the exchange chain reads responses, replacement orders, orders sharing their Shopify id
   and those orders' open return items. Allowed differences: no shared read or lookup caches, null and absent as one.
+
+  OMS_NETSUITE_RECON_REPORT_POST_V1 (DAR-BE-458): not a read but a destination (protocol HTTP_POST): where a scheduled
+  query's webhook posts a NetSuite reconciliation report for the OMS to take in (hotwax/mantle-netsuite-connector#855,
+  #858: POST /rest/s1/netsuite/reconciliationReports), signed in as the OMS connection is: its api_key for API_KEY. The
+  URL is the connection's own baseUrl, so the key goes only to that OMS. Nothing reads with it.
 -->
 <entity-facade-xml type="darpan-seed">
     <darpan.datasource.DataSourceDefinition dataSourceDefinitionId="OMS_ORDER_ITEMS_GQL_V1"
@@ -4078,6 +4083,28 @@
   "keepAlways": [
    "items"
   ]
+ }
+}]]></definitionJson>
+    </darpan.datasource.DataSourceDefinition>
+
+    <darpan.datasource.DataSourceDefinition dataSourceDefinitionId="OMS_NETSUITE_RECON_REPORT_POST_V1"
+            definitionName="HotWax NetSuite reconciliation report" protocol="HTTP_POST" definitionVersion="1" statusId="ACTIVE"
+            description="Where a query's webhook posts the NetSuite reconciliation report the OMS takes in (DAR-BE-458).">
+        <definitionJson><![CDATA[{
+ "connection": {
+  "urlTemplate": "{baseUrl}/rest/s1/netsuite/reconciliationReports",
+  "auth": {
+   "kindField": "authType",
+   "defaultKind": "NONE",
+   "headersJsonField": "headersJson",
+   "kinds": {
+    "NONE": {"method": "NONE"},
+    "BASIC": {"method": "BASIC", "userField": "username", "passwordField": "password"},
+    "BEARER": {"method": "BEARER", "tokenFields": ["apiToken", "password"]},
+    "API_KEY": {"method": "HEADER", "header": "api_key", "tokenFields": ["apiToken", "password"]}
+   }
+  },
+  "timeoutSeconds": 120
  }
 }]]></definitionJson>
     </darpan.datasource.DataSourceDefinition>

@@ -156,8 +156,10 @@ class DataDefinitionDriftGuardTests {
         return (0..<nodes.length).collect { nodes.item(it) as Element }
     }
 
+    /** The reads; a destination (DAR-BE-458, HTTP_POST) is posted to, has no coded read, and is checked by HotWaxReportDestinationTests. */
     static Map<String, Map> definitions() {
-        return elements(hotwaxFile("data/HotWaxDataSourceDefinitionsSeedData.xml"), "darpan.datasource.DataSourceDefinition").collectEntries { Element e ->
+        return elements(hotwaxFile("data/HotWaxDataSourceDefinitionsSeedData.xml"), "darpan.datasource.DataSourceDefinition")
+                .findAll { it.getAttribute("protocol") != "HTTP_POST" }.collectEntries { Element e ->
             String json = e.getElementsByTagName("definitionJson").item(0).textContent
             [(e.getAttribute("dataSourceDefinitionId")): new JsonSlurper().parseText(json)]
         }
