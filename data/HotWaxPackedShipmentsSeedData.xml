@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  DAR-BE-154. The HotWax "packed shipments" endpoint, whole in HotWax's own component: its system row, its connector and
+  the fields a run side may key, filter and conclude on. It reads with the data definition OMS_PACKED_SHIPMENTS_GQL_V1
+  (HotWaxDataSourceDefinitionsSeedData.xml) through core's generic extract#DataDefinedSource; there is no coded extract.
+
+  windowed N: every shipment still SHIPMENT_PACKED is read whatever the window, so a one-sided check ("every packed
+  shipment ships") sees a shipment packed months ago (Gorjana 2026-10-28: 17 shipments from Aug-Oct, none in the audit).
+  Its own expectedSourceConfigType, so it never shadows OMS_GQL in the resolvers; same config row and credential as OMS_GQL.
+-->
+<entity-facade-xml type="seed">
+    <moqui.basic.Enumeration enumId="OMS_PACKED_SHIPMENTS_GQL" enumTypeId="DarpanSystemSource" enumCode="HOTWAX_GQL_PACKED_SHIPMENTS"
+            description="HotWax packed shipments" sequenceNum="17" parentEnumId="OMS"/>
+
+    <darpan.reconciliation.SourceSystemConnector
+            systemEnumId="OMS_PACKED_SHIPMENTS_GQL"
+            extractServiceName="reconciliation.DataDefinedExtractionServices.extract#DataDefinedSource"
+            dataSourceDefinitionId="OMS_PACKED_SHIPMENTS_GQL_V1"
+            dateFromParameterName="windowStart"
+            dateToParameterName="windowEnd"
+            expectedSourceConfigType="HOTWAX_OMS_GQL_PACKED_SHIPMENTS"
+            configParameterName="omsRestSourceConfigId"
+            configEntityName="darpan.hotwax.HotWaxOmsRestSourceConfig"
+            remoteId="HOTWAX_ORDERS_API"
+            endpointLabel="Packed shipments"
+            sendUrlTemplate="{baseUrl}/rest/s1/graphql"
+            systemAliases="OMS_PACKED_SHIPMENTS_GQL,HOTWAX_PACKED_SHIPMENTS"
+            preserveWindowInstants="N"
+            windowed="N"
+            filterParameterName="sourceFilters"
+            excludedRecordsSidecar="Y"
+            keepLinesJson="[]"
+            evidenceFieldsJson='{"system":"HotWax","state":"statusId","facts":["primaryOrderId","orderName","originFacilityId","itemStatuses"]}'
+            healthCheckServiceName="facade.HotWaxOmsFacadeServices.probe#HotWaxOmsConnection"
+            enabled="Y"/>
+
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].shipmentId"
+            label="Shipment ID" fieldType="string" isPrimaryIdCandidate="Y" sequenceNum="1"
+            description="HotWax's shipment id: the key, and what a re-check reads the shipment by."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].statusId"
+            label="Shipment status" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="2"
+            description="Always SHIPMENT_PACKED: a shipment that shipped since, or any other status, is dropped from the read."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].primaryOrderId"
+            label="HotWax order ID" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="3"
+            description="The shipment's order."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].originFacilityId"
+            label="Ships from" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="4"
+            description="The facility the shipment leaves from."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].shipmentMethodTypeId"
+            label="Ship method" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="5"
+            description="How the shipment ships."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].shipmentTypeId"
+            label="Shipment type" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="6"
+            description="Always SALES_SHIPMENT: transfers and any other type are dropped from the read."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].digitalLineCompleted"
+            label="Completed digital line" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="7"
+            description="Y when the order holds a DIGITAL_GOOD item already ITEM_COMPLETED (a donation line HotWax cannot ship), else N."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].physicalLineCompleted"
+            label="Completed physical line" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="8"
+            description="Y when the order holds any other item already ITEM_COMPLETED, else N."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].cancelledLine"
+            label="Cancelled line" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="9"
+            description="Y when the order holds an ITEM_CANCELLED item, else N."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].itemStatuses"
+            label="Order item statuses" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="10"
+            description="The order's item statuses, once each, sorted, comma separated."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].orderName"
+            label="Order name" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="11"
+            description="The order's name; absent when HotWax returned no such order."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].orderExternalId"
+            label="Shopify order ID" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="12"
+            description="The order's externalId."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].orderStatusId"
+            label="Order status" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="13"
+            description="The order's status."/>
+    <darpan.reconciliation.SourceSystemConnectorField systemEnumId="OMS_PACKED_SHIPMENTS_GQL" fieldPath="$.records[*].orderDate"
+            label="Order date" fieldType="string" isPrimaryIdCandidate="N" sequenceNum="14"
+            description="When the order was placed: the shipment's age, since HotWax GraphQL gives a shipment no status history."/>
+</entity-facade-xml>

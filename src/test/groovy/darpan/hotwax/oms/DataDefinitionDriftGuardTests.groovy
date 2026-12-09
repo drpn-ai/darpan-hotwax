@@ -44,6 +44,14 @@ class DataDefinitionDriftGuardTests {
             OMS_PRODUCTS_GQL_V1   : [],
     ]
 
+    /**
+     * Definitions with no coded read to drift from: the endpoint reads only as data, so there is no pair to compare. Each
+     * entry says why; its own suite proves its records (DAR-BE-154: OmsGqlPackedShipmentsDataDefinitionTests).
+     */
+    static final Map<String, String> DATA_ONLY = [
+            OMS_PACKED_SHIPMENTS_GQL_V1: "DAR-BE-154: endpoint OMS_PACKED_SHIPMENTS_GQL was born data-defined (extract#DataDefinedSource); no coded extract exists.",
+    ]
+
     static final Map<String, String> ORDERS_ALLOWED = [
             keepRuleFields            : "DAR-BE-318: the coded read leaves Keep to Spark over the fields named here; the definition still filters at its read (Ruling 3b2b-16) through sourceFilters.",
             readFields                : "DAR-BE-239: the coded read selects the rule-read fields without trimming; the definition asks what keep and filters name. Map at cutover.",
@@ -99,7 +107,9 @@ class DataDefinitionDriftGuardTests {
     /** Every definition in the seed has a pair here, so a new one cannot skip the guard. */
     @Test
     void everyDefinitionHasAPairInThisGuard() {
-        assertEquals(CODED_KEY_FIELDS.keySet(), definitions().keySet(), "a definition without a pair in this guard (or a pair without a definition)")
+        assertEquals(CODED_KEY_FIELDS.keySet() + DATA_ONLY.keySet(), definitions().keySet(),
+                "a definition without a pair (or a data-only reason) in this guard, or a pair without a definition")
+        assertEquals([] as Set, CODED_KEY_FIELDS.keySet().intersect(DATA_ONLY.keySet()), "a definition is paired or data-only, not both")
     }
 
     // ---------------------------------------------------------------- the comparison
