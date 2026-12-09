@@ -8,7 +8,7 @@
   shipment ships") sees a shipment packed months ago (Gorjana 2026-10-28: 17 shipments from Aug-Oct, none in the audit).
   Its own expectedSourceConfigType, so it never shadows OMS_GQL in the resolvers; same config row and credential as OMS_GQL.
 -->
-<entity-facade-xml type="seed">
+<entity-facade-xml type="darpan-seed">
     <moqui.basic.Enumeration enumId="OMS_PACKED_SHIPMENTS_GQL" enumTypeId="DarpanSystemSource" enumCode="HOTWAX_GQL_PACKED_SHIPMENTS"
             description="HotWax packed shipments" sequenceNum="17" parentEnumId="OMS"/>
 
