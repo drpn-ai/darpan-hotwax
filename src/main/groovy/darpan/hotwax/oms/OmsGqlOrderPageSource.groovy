@@ -365,7 +365,15 @@ class OmsGqlOrderPageSource {
         List<Map> assembled = OmsGqlOrderGrainAssembler.assemble(nodes, assocs,
                 (plan.paymentSlots ?: OmsGqlQueries.PAYMENT_PREF_SLOTS) as int, plan.paymentRefNums == true)
         if (shared.unitGrain == true) attachItemsToShipGroups(client, assembled, ids, pagination)
-        if (plan.itemQuantity == true) attachItemQuantities(client, assembled, ids, pagination)
+        // DAR-BE-300 / DAR-BE-181: one reverse exchange pass serves both the units and the completion fold.
+        Map<String, String> originalOfExchange = null
+        if (plan.itemQuantity == true && ids) {
+            originalOfExchange = exchangeOrdersOf(client, ids, pagination)
+            attachItemQuantities(client, assembled, ids, pagination, originalOfExchange)
+        }
+        if (plan.exchangeCompletion == true && shared.unitGrain != true) {
+            foldExchangeCompletion(client, assembled, pagination, originalOfExchange)
+        }
         if (plan.orderItems == true) attachOrderItems(client, assembled, ids, pagination)
         if (shared.sink != null) {
             // A shared read: the raw records go to the spill file, and each caller shapes them itself.
@@ -399,9 +407,8 @@ class OmsGqlOrderPageSource {
      * DAR-BE-300: plus the units of its EXC- orders (the EXCHANGE assocs pointing at it), since Shopify keeps an
      * exchange line on the original order.
      */
-    private static void attachItemQuantities(OmsGqlClient client, List<Map> orders, List<String> orderIds, Map pagination) {
-        if (!orderIds) return
-        Map<String, String> originalOfExchange = exchangeOrdersOf(client, orderIds, pagination)
+    private static void attachItemQuantities(OmsGqlClient client, List<Map> orders, List<String> orderIds, Map pagination,
+                                             Map<String, String> originalOfExchange) {
         List<String> itemOrderIds = (orderIds + originalOfExchange.keySet()).unique()
         List<Map> items = OmsGqlReturnsPageSource.fetchByIds(client, OmsGqlQueries.orderItemQuantitiesDocument(), "orderItems", "orderId",
                 itemOrderIds, OmsGqlQueries.ORDER_ITEMS_ID_CHUNK, OmsGqlQueries.ORDER_ITEMS_PAGE_SIZE, OmsGqlQueries.ORDER_ITEMS_RESERVATION, pagination)
@@ -431,6 +438,46 @@ class OmsGqlOrderPageSource {
                         [orderItemSeqId: item.orderItemSeqId, externalId: item.externalId, productId: item.productId,
                          sku: product?.internalName, productTypeId: product?.productTypeId, quantity: item.quantity, statusId: item.statusId]
                     })
+        }
+    }
+
+    /**
+     * DAR-BE-181. Shopify keeps an exchange line on the ORIGINAL order (Gorjana #GOR197425473: Shopify PARTIALLY_FULFILLED
+     * while its exchange ships), HotWax on a separate EXC- order and completes the original alone. So a completed original
+     * whose EXC- order has not shipped is not completed: isCompleted "N" while any of its EXC- orders is open. Only the
+     * batch's completed orders are asked (none, no call): one reverse pass (or DAR-BE-300's, when the read already made
+     * it), then one status read by id for the EXC- orders the batch did not hold. A gift-card exchange makes no EXC- order,
+     * so nothing points at its original. An EXC- order HotWax does not return leaves its original's own status, counted.
+     */
+    private static void foldExchangeCompletion(OmsGqlClient client, List<Map> orders, Map pagination,
+                                               Map<String, String> knownOriginalOfExchange) {
+        List<String> completed = orders.findAll { it.isCompleted == "Y" }.collect { it.orderId as String }.findAll { it }
+        if (!completed) return
+        Map<String, String> originalOfExchange = knownOriginalOfExchange != null ? knownOriginalOfExchange :
+                exchangeOrdersOf(client, completed, pagination)
+        Set<String> completedSet = completed as Set<String>
+        Map<String, String> asked = originalOfExchange.findAll { String exchange, String original -> completedSet.contains(original) }
+        if (!asked) return
+        Map<String, String> statusOf = [:]
+        orders.each { Map o -> if (asked.containsKey(o.orderId as String)) statusOf.put(o.orderId as String, o.statusId as String) }
+        List<String> unread = asked.keySet().findAll { !statusOf.containsKey(it) } as List<String>
+        if (unread) {
+            OmsGqlReturnsPageSource.fetchByIds(client, OmsGqlQueries.exchangeOrderStatusesDocument(), "orders", "orderId", unread,
+                    OmsGqlQueries.EXCHANGE_STATUS_CHUNK, OmsGqlQueries.EXCHANGE_STATUS_CHUNK,
+                    OmsGqlQueries.EXCHANGE_STATUS_RESERVATION, pagination).each { Map n ->
+                statusOf.put(n.orderId as String, n.statusId as String)
+            }
+        }
+        Set<String> open = [] as Set<String>
+        int unknown = 0
+        asked.each { String exchange, String original ->
+            String status = statusOf.get(exchange)
+            if (status == null) { unknown++; return }
+            if (!OmsGqlQueries.EXCHANGE_CLOSED_STATUSES.contains(status)) open.add(original)
+        }
+        orders.each { Map o -> if (open.contains(o.orderId as String)) o.put("isCompleted", "N") }
+        if (unknown) synchronized (pagination) {
+            pagination.exchangeStatusUnknownCount = ((pagination.exchangeStatusUnknownCount ?: 0) as int) + unknown
         }
     }
 

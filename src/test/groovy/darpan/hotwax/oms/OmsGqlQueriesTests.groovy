@@ -341,4 +341,17 @@ class OmsGqlQueriesTests {
                 OmsGqlQueries.OPEN_ORDERS_RESERVATION <= OmsGqlQueries.QUERY_COST_BUDGET)
         assertEquals("orderDate:>=a orderDate:<b", OmsGqlQueries.placedInFilter("a", "b"))
     }
+
+    /**
+     * DAR-BE-181: the exchange fold runs where isCompleted is kept, and always on the shared read, so every caller of one
+     * read sees the same isCompleted and a read keeping it still joins the shared one.
+     */
+    @Test
+    void theExchangeFoldRunsWhereIsCompletedIsKeptAndAlwaysOnTheSharedRead() {
+        assertEquals(true, OmsGqlQueries.sharedOrdersPlan().exchangeCompletion)
+        assertEquals(true, OmsGqlQueries.orderGrainPagePlan(["orderId", "isCompleted"] as Set<String>).exchangeCompletion)
+        assertEquals(true, OmsGqlQueries.orderGrainPagePlan(null).exchangeCompletion, "no projection keeps every field")
+        assertEquals(false, OmsGqlQueries.orderGrainPagePlan(["orderId", "statusId"] as Set<String>).exchangeCompletion)
+        assertTrue(OmsGqlQueries.sharedOrdersCover(["orderId", "isCompleted"] as Set<String>))
+    }
 }

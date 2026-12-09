@@ -465,8 +465,9 @@ class OmsGqlOrderPageSourceTests {
                 } as java.util.concurrent.Callable)
             }
             futures.each { assertEquals([], ((Map) it.get(10, java.util.concurrent.TimeUnit.SECONDS)).errors) }
-            assertEquals(["exchange", "facilities", "items", "orders", "products"], asked.sort(),
-                    "one orders page, its exchange pass and one items, products and facilities pass, for both extracts")
+            // DAR-BE-181: the shared read's second exchange call is its completion fold's one reverse pass, still once for both.
+            assertEquals(["exchange", "exchange", "facilities", "items", "orders", "products"], asked.sort(),
+                    "one orders page, its exchange pass and fold and one items, products and facilities pass, for both extracts")
             assertEquals(["00101", "00102"], ((List<Map>) (new JsonSlurper().parse(outs[0]) as Map).records)*.orderItemSeqId)
             List<Map> second = (List<Map>) (new JsonSlurper().parse(outs[1]) as Map).records
             assertEquals(["00101", "00102"], second*.orderItemSeqId)
@@ -514,7 +515,8 @@ class OmsGqlOrderPageSourceTests {
                         OmsExtractSupport.extractOrdersToFile(CONFIG, FROM, THRU, outs[1], null, null, null, UNIT_OPTIONS, OmsGqlOrderPageSource.fetcher(client))
                     } as java.util.concurrent.Callable)]
             futures.each { assertEquals([], ((Map) it.get(10, java.util.concurrent.TimeUnit.SECONDS)).errors) }
-            assertEquals(["exchange", "facilities", "items", "orders", "products"], asked.sort(), "the orders page is asked once for both")
+            // DAR-BE-181: the second exchange call is the shared read's completion fold (one reverse pass), still once for both.
+            assertEquals(["exchange", "exchange", "facilities", "items", "orders", "products"], asked.sort(), "the orders page is asked once for both")
             assertEquals(["M1"], ((List<Map>) (new JsonSlurper().parse(outs[0]) as Map).records)*.orderId)
             assertEquals(["00101"], ((List<Map>) (new JsonSlurper().parse(outs[1]) as Map).records)*.orderItemSeqId)
             outs*.delete()
@@ -803,5 +805,156 @@ class OmsGqlOrderPageSourceTests {
     void anAssocsResponseWithNoConnectionIsAnError() {
         // A missing exchange pass would let exchange orders re-enter as "in OMS, missing from Shopify".
         assertFailsClosed([ordersPage([order("M1")], false), [data: [:]]], "MALFORMED")
+    }
+
+    // ---- DAR-BE-181: an exchange line counts as completed only when its EXC- order has shipped ----
+
+    private static final List KEEP_COMPLETED = KEEP + ["isCompleted"]
+
+    private static List<Map> records(File out) { return (List<Map>) (new JsonSlurper().parse(out) as Map).records }
+
+    private static Map exchangeAssoc(String exchange, String original) {
+        return [orderId: exchange, orderItemSeqId: "00101", toOrderId: original, orderItemAssocTypeId: "EXCHANGE"]
+    }
+
+    /** A plain order no EXC- order points at is unchanged; the batch pays one reverse pass and no status read. */
+    @Test
+    void aCompletedOrderWithNoExchangeStaysCompletedAfterOneReversePass() {
+        ScriptedClient client = new ScriptedClient([ordersPage([order("M1")], false), assocsPage([]), assocsPage([])])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, KEEP_COMPLETED)
+            assertEquals(["Y"], records(out)*.isCompleted)
+            assertEquals(3, client.calls.size())
+            assertEquals("toOrderId:M1 orderItemAssocTypeId:EXCHANGE", ((Map) client.calls[2].variables).q)
+        } finally { out.delete() }
+    }
+
+    /** A batch with no completed order has nothing to fold: no reverse pass at all. */
+    @Test
+    void aBatchWithNoCompletedOrderMakesNoReversePass() {
+        ScriptedClient client = new ScriptedClient([ordersPage([order("M1") + [statusId: "ORDER_APPROVED"]], false), assocsPage([])])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, KEEP_COMPLETED)
+            assertEquals(["N"], records(out)*.isCompleted)
+            assertEquals(2, client.calls.size())
+        } finally { out.delete() }
+    }
+
+    /** A read that keeps no isCompleted (a presence-only run) pays nothing for the fold. */
+    @Test
+    void aReadThatKeepsNoIsCompletedMakesNoReversePass() {
+        ScriptedClient client = new ScriptedClient([ordersPage([order("M1")], false), assocsPage([])])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out)
+            assertEquals(2, client.calls.size())
+        } finally { out.delete() }
+    }
+
+    /**
+     * Gorjana #GOR197425473 (2026-11-01): the AfterShip exchange line sits unfulfilled on the SAME Shopify order, while
+     * HotWax put it on EXC-#GOR197425473-1 and completed the original alone. The EXC- order is on a later page of the same
+     * read, still approved: the original is not completed, and its status is taken from the read (no status call).
+     */
+    @Test
+    void anOpenExchangeOrderOnALaterPageMakesItsOriginalNotCompleted() {
+        ScriptedClient client = new ScriptedClient([
+                ordersPage([order("M1")], true, "C1"),
+                ordersPage([order("E1") + [statusId: "ORDER_APPROVED"]], false),
+                assocsPage([exchangeAssoc("E1", "M1")]),
+                assocsPage([exchangeAssoc("E1", "M1")])])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, KEEP_COMPLETED)
+            Map byId = records(out).collectEntries { [(it.orderId): it] }
+            assertEquals("N", byId.M1.isCompleted, "the exchange line has not shipped")
+            assertEquals("Y", byId.E1.isExchangeOrder)
+            assertEquals(4, client.calls.size(), "no status read: E1 was in the read")
+        } finally { out.delete() }
+    }
+
+    /** The EXC- order was made after the read's window: its status is read by id, once, for the batch. */
+    @Test
+    void anExchangeOrderOutsideTheReadIsReadByIdForItsStatus() {
+        ScriptedClient client = new ScriptedClient([
+                ordersPage([order("M1"), order("M2")], false), assocsPage([]),
+                assocsPage([exchangeAssoc("E9", "M1"), exchangeAssoc("E8", "M2")]),
+                ordersPage([[orderId: "E9", statusId: "ORDER_APPROVED"], [orderId: "E8", statusId: "ORDER_COMPLETED"]], false)])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, KEEP_COMPLETED)
+            assertEquals(["N", "Y"], records(out)*.isCompleted, "E9 still open; E8 shipped")
+            assertEquals("orderId:E9,E8", ((Map) client.calls[3].variables).q)
+            assertEquals(4, client.calls.size())
+        } finally { out.delete() }
+    }
+
+    /** A cancelled EXC- order leaves nothing to ship, so the original stays completed. */
+    @Test
+    void aCancelledExchangeOrderLeavesItsOriginalCompleted() {
+        ScriptedClient client = new ScriptedClient([
+                ordersPage([order("M1")], false), assocsPage([]), assocsPage([exchangeAssoc("E9", "M1")]),
+                ordersPage([[orderId: "E9", statusId: "ORDER_CANCELLED"]], false)])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, KEEP_COMPLETED)
+            assertEquals(["Y"], records(out)*.isCompleted)
+        } finally { out.delete() }
+    }
+
+    /**
+     * Gorjana #GOR197391849: exchanged for an e-gift card, which ships nothing, so HotWax makes no EXC- order and no assoc
+     * points at the original: it stays completed.
+     */
+    @Test
+    void aGiftCardExchangeHasNoExchangeOrderSoTheOriginalStaysCompleted() {
+        ScriptedClient client = new ScriptedClient([ordersPage([order("M1")], false), assocsPage([]), assocsPage([])])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, KEEP_COMPLETED)
+            assertEquals(["Y"], records(out)*.isCompleted)
+        } finally { out.delete() }
+    }
+
+    /** HotWax answering no status for an assoc'd EXC- order: unknown, so the original keeps its own status and it is counted. */
+    @Test
+    void anExchangeOrderHotWaxDoesNotReturnLeavesTheOriginalAsItIsAndIsCounted() {
+        ScriptedClient client = new ScriptedClient([
+                ordersPage([order("M1")], false), assocsPage([]), assocsPage([exchangeAssoc("E9", "M1")]), ordersPage([], false)])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, KEEP_COMPLETED)
+            assertEquals(["Y"], records(out)*.isCompleted)
+            Map pagination = (Map) ((Map) (new JsonSlurper().parse(out) as Map).metadata).pagination
+            assertEquals(1, pagination.exchangeStatusUnknownCount)
+        } finally { out.delete() }
+    }
+
+    /** A stray assoc in the fold's reverse pass means HotWax ignored the filter: the extract fails, never a guessed status. */
+    @Test
+    void aStrayAssocInTheFoldsReversePassFailsTheExtract() {
+        ScriptedClient client = new ScriptedClient([
+                ordersPage([order("M1")], false), assocsPage([]), assocsPage([exchangeAssoc("E7", "M7")])])
+        File out = File.createTempFile("gql-", ".json"); out.delete()
+        Map result = run(client, out, KEEP_COMPLETED)
+        assertTrue(((List) result.errors)[0].toString().contains("MALFORMED"), String.valueOf(result.errors))
+        assertFalse(out.exists())
+    }
+
+    /** A read keeping itemQuantity and isCompleted makes ONE reverse pass for both (DAR-BE-300's map is reused). */
+    @Test
+    void itemQuantityAndIsCompletedShareOneReversePass() {
+        ScriptedClient client = new ScriptedClient([
+                ordersPage([order("M1")], false), assocsPage([]), assocsPage([exchangeAssoc("E9", "M1")]),
+                itemsPage([item("M1", "00101", "00001"), item("E9", "00101", "00001")]),
+                ordersPage([[orderId: "E9", statusId: "ORDER_APPROVED"]], false)])
+        File out = File.createTempFile("gql-", ".json")
+        try {
+            run(client, out, ["orderId", "externalId", "itemQuantity", "isCompleted"])
+            assertEquals(5, client.calls.size())
+            assertEquals([["2", "N"]], records(out).collect { [it.itemQuantity, it.isCompleted] })
+        } finally { out.delete() }
     }
 }

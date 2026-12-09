@@ -263,8 +263,8 @@ class OmsExtractScriptCharacterizationTests {
         List<String> partialsSeen = []
         serveGql(out, partialsSeen, [
                 orders         : { Map v -> conn([gqlOrder("G1"), gqlOrder("G2")]) },
-                orderItemAssocs: { Map v -> conn([[orderId: "G2", orderItemSeqId: "01", toOrderId: "G9", toOrderItemSeqId: "01",
-                                                   orderItemAssocTypeId: "EXCHANGE"]]) },
+                orderItemAssocs: assocsAnswer([[orderId: "G2", orderItemSeqId: "01", toOrderId: "G9", toOrderItemSeqId: "01",
+                                                   orderItemAssocTypeId: "EXCHANGE"]]),
         ])
 
         // DAR-BE-318 (Task 17): the side's Keep fields, never its filters; the exchange order is written, flagged, for Keep.
@@ -492,8 +492,8 @@ class OmsExtractScriptCharacterizationTests {
             String out = freshOut()
             sentBodies.clear()
             serveGql(out, [], [orders: { Map v -> conn([gqlOrder("G1"), gqlOrder("G2")]) },
-                               orderItemAssocs: { Map v -> conn([[orderId: "G2", orderItemSeqId: "01", toOrderId: "G9",
-                                                                  toOrderItemSeqId: "01", orderItemAssocTypeId: "EXCHANGE"]]) }])
+                               orderItemAssocs: assocsAnswer([[orderId: "G2", orderItemSeqId: "01", toOrderId: "G9",
+                                                                  toOrderItemSeqId: "01", orderItemAssocTypeId: "EXCHANGE"]])])
             Map params = baseParams(out)
             if (field != null) params.windowFieldName = field
             Map result = extract("HotWaxOmsGqlOrders", params)
@@ -519,8 +519,8 @@ class OmsExtractScriptCharacterizationTests {
         Closure<Map> read = { Map extra ->
             String out = freshOut()
             serveGql(out, [], [orders         : { Map v -> conn([gqlOrder("G1"), gqlOrder("G2")]) },
-                               orderItemAssocs: { Map v -> conn([[orderId: "G2", orderItemSeqId: "01", toOrderId: "G9",
-                                                                  toOrderItemSeqId: "01", orderItemAssocTypeId: "EXCHANGE"]]) }])
+                               orderItemAssocs: assocsAnswer([[orderId: "G2", orderItemSeqId: "01", toOrderId: "G9",
+                                                                  toOrderItemSeqId: "01", orderItemAssocTypeId: "EXCHANGE"]])])
             Map result = extract("HotWaxOmsGqlOrders", baseParams(out) + [lookupKeys: ["G1", "G2"]] + extra)
             assertEquals([], result.errors, result.toString())
             return result
@@ -535,8 +535,8 @@ class OmsExtractScriptCharacterizationTests {
         Closure<Map> read = { Integer cap ->
             String out = freshOut()
             serveGql(out, [], [orders: { Map v -> conn([gqlOrder("G1"), gqlOrder("G2"), gqlOrder("G3")]) },
-                               orderItemAssocs: { Map v -> conn(["G2", "G3"].collect { [orderId: it, orderItemSeqId: "01", toOrderId: "X${it}",
-                                                                                         toOrderItemSeqId: "01", orderItemAssocTypeId: "EXCHANGE"] }) }])
+                               orderItemAssocs: assocsAnswer(["G2", "G3"].collect { [orderId: it, orderItemSeqId: "01", toOrderId: "X${it}",
+                                                                                         toOrderItemSeqId: "01", orderItemAssocTypeId: "EXCHANGE"] })])
             Map result = extract("HotWaxOmsGqlOrders", baseParams(out) + (cap == null ? [:] : [exchangeManifestMaxEntries: cap]))
             assertEquals([], result.errors, result.toString())
             return [meta: result.requestMetadata, manifest: JSON.parseText(fileAt(result.exchangeManifestFileLocation as String))]
@@ -925,6 +925,19 @@ class OmsExtractScriptCharacterizationTests {
 
     private List<String> partials(String loc) {
         return listing(loc).findAll { it.endsWith(".partial") }
+    }
+
+    /**
+     * DAR-BE-181: answers the orderItemAssocs root as HotWax does: the forward exchange pass (orderId:...) gets the rows, the
+     * reverse pass (toOrderId:..., the completion fold and itemQuantity) only the rows pointing at the orders it named.
+     */
+    private static Closure<Map> assocsAnswer(List rows) {
+        return { Map v ->
+            java.util.regex.Matcher m = (v.q as String) =~ /^toOrderId:([^ ]+)/
+            if (!m.find()) return conn(rows)
+            Set<String> asked = m.group(1).split(",") as Set<String>
+            return conn(rows.findAll { asked.contains(it.toOrderId as String) })
+        }
     }
 
     /** Swaps OmsGqlClient's one-arg constructor (the one the scripts call) for a scripted sender. */

@@ -18,7 +18,9 @@
   DAR-BE-251: itemQuantity (the order's item rows' quantities summed) is read from the items by the page's order ids only
   when a run asks for it, as the coded read does, plus (DAR-BE-300) the units of the EXC- orders exchanging its lines: each
   EXC- item row takes the first EXCHANGE assoc's original (HotWax writes one a line), so an EXC- order counts once.
-  Allowed difference: the coded read refuses a stray assoc as MALFORMED; this read leaves one out. DAR-BE-368: so are orderItems (the side's withOrderItems: each item's
+  Allowed difference: the coded read refuses a stray assoc as MALFORMED; this read leaves one out.
+  DAR-BE-181: the coded read also folds an order's EXC- orders into its isCompleted (a completed original is "N" while one
+  of its EXC- orders has not shipped); this definition does not yet: an allowed difference until the DAR-BE-308 cutover. DAR-BE-368: so are orderItems (the side's withOrderItems: each item's
   Shopify line id, SKU, quantity and status, in item order; an empty list for an order HotWax returned no item for).
 
   OMS_PRODUCTS_GQL_V1: the whole-catalogue products read, equal to the coded extract#HotWaxOmsGqlProducts

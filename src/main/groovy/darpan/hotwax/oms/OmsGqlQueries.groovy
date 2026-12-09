@@ -197,7 +197,9 @@ class OmsGqlQueries {
 }"""
         return [document: document, pageSize: pageSize, reservation: reservation, paymentSlots: slots, paymentRefNums: refNums,
                 itemQuantity: wanted.contains(ITEM_QUANTITY_FIELD),
-                orderItems: wanted.contains(ORDER_ITEMS_FIELD) || wanted.contains(COMPLETED_LINE_IDS_FIELD)]
+                orderItems: wanted.contains(ORDER_ITEMS_FIELD) || wanted.contains(COMPLETED_LINE_IDS_FIELD),
+                // DAR-BE-181: isCompleted folds in the order's EXC- orders where a read keeps it (none named: every field).
+                exchangeCompletion: requiredFields == null || wanted.contains("isCompleted")]
     }
 
     /**
@@ -502,7 +504,11 @@ class OmsGqlQueries {
     static final Set<String> SHARED_ORDER_FIELDS = ["orderId", "orderName", "externalId", "grandTotal", "orderDate", "statusId",
             "currencyUomId", "billToCustomer", "shipGroups"] as Set
 
-    static Map sharedOrdersPlan() { return orderGrainPagePlan(SHARED_ORDER_FIELDS) }
+    /**
+     * DAR-BE-181: the shared read always folds the exchange into isCompleted, so every order read it covers (isCompleted
+     * is a DERIVED_FIELD) sees one answer, whether it joined the shared read or read on its own.
+     */
+    static Map sharedOrdersPlan() { return orderGrainPagePlan(SHARED_ORDER_FIELDS) + [exchangeCompletion: true] }
 
     /**
      * True when the shared orders read carries every field an order read needs (null: no projection and no filter).
@@ -673,6 +679,25 @@ class OmsGqlQueries {
     }
 
     /** `key:a,b,c` — the comma `in` every flat lookup above relies on. */
+    /**
+     * DAR-BE-181: the status of each EXC- order the reverse exchange pass named that the read itself did not hold, by id,
+     * so its original's isCompleted can say whether the exchange line has shipped. Two scalars an order (9.5 + 1.5).
+     */
+    static String exchangeOrderStatusesDocument() {
+        return '''query OmsExchangeOrderStatuses($q: String, $first: Int, $after: String) {
+  orders(query: $q, first: $first, after: $after) {
+    edges { node { orderId statusId } }
+    pageInfo { hasNextPage endCursor }
+  }
+}'''
+    }
+
+    /** DAR-BE-181: EXC- orders per status search, and its reservation: 100 + 50 x 11. */
+    static final int EXCHANGE_STATUS_CHUNK = 50
+    static final int EXCHANGE_STATUS_RESERVATION = 650
+    /** DAR-BE-181: an EXC- order in either status has nothing left to ship on its original's Shopify order. */
+    static final Set<String> EXCHANGE_CLOSED_STATUSES = ["ORDER_COMPLETED", "ORDER_CANCELLED"] as Set<String>
+
     static Map inVariables(String key, List<String> ids, int first, String after) {
         return pageVariables("${key}:${ids.join(',')}".toString(), first, after)
     }
