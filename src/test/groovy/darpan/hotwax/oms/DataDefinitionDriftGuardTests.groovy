@@ -26,6 +26,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue
  *    OmsGqlOrderPageSource.UNIT_FILTER_FIELDS), against the definition's record and filter fields. Returns and products
  *    declare no field constant; their records are compared record by record in their equivalence suites.
  *
+ *  - values (DAR-BE-308 T1): each pair's coded read and definition, run on one scripted fixture that exercises the coded
+ *    folds, compared record by record and field by field (null and absent are one). A field whose value differs on any
+ *    record is a `value:<field>` difference, held exactly to the pair's VALUE allow-list, so a definition can no longer
+ *    drift on what a field holds while its name still matches (DAR-BE-181's isCompleted did, 2fb6a03).
+ *
  * Not compared here (known, no coded declaration to read): run metadata counts. OC146's droppedNonPositiveQuantity
  * (S40b, 57a667d) and OC151's window/page/lookup completeness (S40a, 1cccca7) are written by the coded reads only; the
  * definitions' runner reports its own counts. Re-prove both at the cutover.
@@ -80,6 +85,16 @@ class DataDefinitionDriftGuardTests {
             ("key:" + OmsGqlReturnsPageSource.ORDER_KEY)      : "DAR-BE-352: the coded read reads by the return's Shopify order id; the definition reads by returnId only.",
     ]
     static final Map<String, String> PRODUCTS_ALLOWED = [:]
+
+    /** DAR-BE-308 T1: fields whose values differ between a pair's reads on its parity fixture, each with its reason. */
+    static final Map<String, String> ORDERS_VALUE_ALLOWED = [
+            "value:isCompleted": "DAR-BE-181 (2fb6a03): the coded read gives a completed original N while one of its EXC- orders has not shipped (not ORDER_COMPLETED or ORDER_CANCELLED); the definition maps statusId alone. Closed by DAR-BE-308 Task 8 before the orders cutover.",
+    ]
+    static final Map<String, String> ORDER_ITEMS_VALUE_ALLOWED = [:]
+
+    /** The keeps each orders parity run takes: every field, and the fields whose coded folds the fixture exercises. */
+    static final List<List<String>> ORDERS_PARITY_KEEPS = [null,
+            OmsGqlOrdersDataDefinitionTests.BASE + ["isCompleted", "itemQuantity", "orderItems"]]
 
     @Test
     void ordersDefinitionDeclaresWhatTheCodedOrdersReadOffers() {
@@ -228,5 +243,72 @@ class DataDefinitionDriftGuardTests {
         File found = [darpanFile(path), hotwaxFile(path)].find { it.exists() }
         assertTrue(found != null, "no service file ${path} in darpan or darpan-hotwax")
         return found
+    }
+
+    // ---------------------------------------------------------------- values (DAR-BE-308 T1)
+
+    @Test
+    void ordersValuesDifferOnlyWhereAllowed() {
+        Set<String> differences = new TreeSet<String>()
+        ORDERS_PARITY_KEEPS.each { List<String> keep ->
+            Map coded = OmsGqlOrdersDataDefinitionTests.coded(OmsGqlOrdersDataDefinitionTests.parityServer(), keep)
+            Map data = OmsGqlOrdersDataDefinitionTests.data(OmsGqlOrdersDataDefinitionTests.parityServer(),
+                    OmsGqlOrdersDataDefinitionTests.window(keep))
+            Map<String, Map> byId = ((List<Map>) coded.records).collectEntries { [(it.orderId): it] }
+            // the fixture must exercise the folds it is here for, or a green run proves nothing
+            assertEquals("N", byId.O8.isCompleted, "DAR-BE-181: O8's EXC- order has not shipped (keep ${keep})")
+            assertEquals("Y", byId.O12.isCompleted, "DAR-BE-181: O12's EXC- order has shipped (keep ${keep})")
+            if (keep?.contains("itemQuantity")) {
+                // read only when a keep names it (DAR-BE-251)
+                assertEquals("2", byId.O8.itemQuantity, "DAR-BE-300: O8's unit and EXC8's")
+                assertEquals("3", byId.O12.itemQuantity, "DAR-BE-300: O12's two units and EXC12's")
+            }
+            differences.addAll(valueDifferences((List<Map>) coded.records, (List<Map>) data.records, ["orderId"]))
+        }
+        assertEquals(new TreeSet<String>(ORDERS_VALUE_ALLOWED.keySet()), differences,
+                "OMS_ORDERS_GQL_V1 vs extract#HotWaxOmsGqlOrders: every value difference is in the allow-list with its reason, and every entry is still a difference")
+    }
+
+    @Test
+    void orderItemsValuesDifferOnlyWhereAllowed() {
+        Map coded = OmsGqlOrderItemsDataDefinitionTests.coded(OmsGqlOrderItemsDataDefinitionTests.parityServer())
+        Map data = OmsGqlOrderItemsDataDefinitionTests.data(OmsGqlOrderItemsDataDefinitionTests.parityServer(),
+                [mode: "window", from: OmsGqlOrderItemsDataDefinitionTests.millis(OmsGqlOrderItemsDataDefinitionTests.FROM),
+                 thru: OmsGqlOrderItemsDataDefinitionTests.millis(OmsGqlOrderItemsDataDefinitionTests.THRU)])
+        List<Map> o6 = ((List<Map>) coded.records).findAll { it.omsOrderId == "O6" }
+        assertEquals(3, o6.size(), "O6's line L61: two units on one ship group, one on the other")
+        assertTrue(o6.every { it.salesChannelEnumId == "POS_SALES_CHANNEL" }, "DAR-BE-453: each unit carries its order's sales channel: ${o6}")
+        Set<String> differences = valueDifferences((List<Map>) coded.records, (List<Map>) data.records, ["omsOrderId", "lineGroup", "unitOrdinal"])
+        assertEquals(new TreeSet<String>(ORDER_ITEMS_VALUE_ALLOWED.keySet()), differences,
+                "OMS_ORDER_ITEMS_GQL_V1 vs extract#HotWaxOmsGqlOrderItems: every value difference is in the allow-list with its reason, and every entry is still a difference")
+    }
+
+    /**
+     * The fields whose values differ between two reads of the same records, as `value:<field>`; a record only one read
+     * holds is `record:<key>`. Records pair by their key fields; records sharing a key pair in their canonical order.
+     * Null and absent are one, as in the equivalence suites.
+     */
+    static Set<String> valueDifferences(List<Map> coded, List<Map> data, List<String> keyFields) {
+        Closure<Map<String, List<Map>>> byKey = { List<Map> records ->
+            Map<String, List<Map>> out = new TreeMap<String, List<Map>>()
+            records.each { Map r ->
+                Map present = r.findAll { k, v -> v != null }
+                out.computeIfAbsent(keyFields.collect { String f -> r.get(f)?.toString() }.join("|"), { new ArrayList<Map>() }).add(present)
+            }
+            out.values().each { List<Map> same -> same.sort { groovy.json.JsonOutput.toJson(new TreeMap(it)) } }
+            return out
+        }
+        Map<String, List<Map>> c = byKey(coded), d = byKey(data)
+        Set<String> out = new TreeSet<String>()
+        (c.keySet() + d.keySet()).each { String key ->
+            List<Map> cs = c.get(key) ?: [], ds = d.get(key) ?: []
+            if (cs.size() != ds.size()) { out.add("record:${key}".toString()); return }
+            [cs, ds].transpose().each { List<Map> pair ->
+                ((pair[0].keySet() + pair[1].keySet()) as Set<String>).each { String field ->
+                    if (pair[0].get(field) != pair[1].get(field)) out.add("value:${field}".toString())
+                }
+            }
+        }
+        return out
     }
 }

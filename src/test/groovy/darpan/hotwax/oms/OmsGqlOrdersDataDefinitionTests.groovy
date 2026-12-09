@@ -110,11 +110,49 @@ class OmsGqlOrdersDataDefinitionTests {
                                        [productId: "P_SKU_B", internalName: "SKU-B", productTypeId: null],
                                        [productId: "P_NONAME", internalName: null, productTypeId: "DIGITAL_GOOD"]]
 
+    /**
+     * DAR-BE-308 T1, the value-parity fixture (DataDefinitionDriftGuardTests): the class's fixture plus two completed
+     * originals with an EXC- order each, outside the window (DAR-BE-181). EXC8 has not shipped, so the coded read says O8 is
+     * not completed; EXC12 has, so O12 stays completed. Each EXC- order's units count on its original (DAR-BE-300).
+     */
+    static final List<Map> PARITY_ORDERS = ORDERS + [
+            order(orderId: "O8", orderName: "#8", externalId: "SH8", statusId: "ORDER_COMPLETED", orderDate: "2026-10-01T12:00:00Z",
+                    grandTotal: "30", paymentPreferences: [opp("CREDIT_CARD", "PAYMENT_SETTLED", 30, "t8")]),
+            order(orderId: "O12", orderName: "#12", externalId: "SH12", statusId: "ORDER_COMPLETED", orderDate: "2026-10-02T12:00:00Z",
+                    grandTotal: "20", paymentPreferences: [opp("CREDIT_CARD", "PAYMENT_SETTLED", 20, "t12")]),
+            order(orderId: "EXC8", orderName: "#EXC8", externalId: null, statusId: "ORDER_APPROVED", orderDate: "2026-09-20T12:00:00Z",
+                    grandTotal: "0", paymentPreferences: []),
+            order(orderId: "EXC12", orderName: "#EXC12", externalId: null, statusId: "ORDER_COMPLETED", orderDate: "2026-09-21T12:00:00Z",
+                    grandTotal: "0", paymentPreferences: []),
+    ]
+    static final List<Map> PARITY_ASSOCS = ASSOCS + [
+            [orderId: "EXC8", orderItemSeqId: "00001", toOrderId: "O8", toOrderItemSeqId: "00001", orderItemAssocTypeId: "EXCHANGE"],
+            [orderId: "EXC12", orderItemSeqId: "00001", toOrderId: "O12", toOrderItemSeqId: "00001", orderItemAssocTypeId: "EXCHANGE"],
+    ]
+    static final List<Map> PARITY_ITEMS = ITEMS + [
+            [orderId: "O8", orderItemSeqId: "00001", externalId: "L81", productId: "P_SKU_A", quantity: 1, statusId: "ITEM_COMPLETED", shipGroupSeqId: "00001"],
+            [orderId: "EXC8", orderItemSeqId: "00001", externalId: "LX8", productId: "P_SKU_B", quantity: 1, statusId: "ITEM_APPROVED", shipGroupSeqId: "00001"],
+            [orderId: "O12", orderItemSeqId: "00001", externalId: "L121", productId: "P_SKU_A", quantity: 2, statusId: "ITEM_COMPLETED", shipGroupSeqId: "00001"],
+            [orderId: "EXC12", orderItemSeqId: "00001", externalId: "LX12", productId: "P_SKU_A", quantity: 1, statusId: "ITEM_COMPLETED", shipGroupSeqId: "00001"],
+    ]
+
+    static Server parityServer() {
+        Server s = new Server()
+        s.orders = PARITY_ORDERS
+        s.assocs = PARITY_ASSOCS
+        s.items = PARITY_ITEMS
+        return s
+    }
+
     /** A HotWax moqui-gql stand-in that returns only what the document selects. */
     static class Server {
         final List<Map> calls = Collections.synchronizedList(new ArrayList<Map>())
         Integer refuseCostAbove = null
         boolean ignoreAssocType = false
+        /** DAR-BE-308 T1: a parity case answers from its own fixture; every other test from the class's. */
+        List<Map> orders = ORDERS
+        List<Map> assocs = ASSOCS
+        List<Map> items = ITEMS
 
         Closure sender() {
             return { String url, Map headers, String body ->
@@ -131,13 +169,17 @@ class OmsGqlOrdersDataDefinitionTests {
                 List<Map> rows
                 if (op == "OmsOrderGrain") {
                     root = "orders"
-                    rows = ORDERS.findAll { matches(it, (String) vars.q) }.collect { selected(it, query) }
+                    rows = orders.findAll { matches(it, (String) vars.q) }.collect { selected(it, query) }
+                } else if (op == "OmsExchangeOrderStatuses") {
+                    // DAR-BE-181: the coded read's status read by id for EXC- orders outside the window
+                    root = "orders"
+                    rows = orders.findAll { matches(it, (String) vars.q) }.collect { [orderId: it.orderId, statusId: it.statusId] }
                 } else if (op == "OmsExchangeAssocs") {
                     root = "orderItemAssocs"
-                    rows = ASSOCS.findAll { matches(it, (String) vars.q) }
+                    rows = assocs.findAll { matches(it, (String) vars.q) }
                 } else if (op == "OmsUnitOrderItems" || op == "OmsOrderItemQuantities") {
                     root = "orderItems"
-                    rows = ITEMS.findAll { matches(it, (String) vars.q) }
+                    rows = items.findAll { matches(it, (String) vars.q) }
                 } else if (op == "OmsProductNames") {
                     root = "products"
                     rows = PRODUCTS.findAll { matches(it, (String) vars.q) }

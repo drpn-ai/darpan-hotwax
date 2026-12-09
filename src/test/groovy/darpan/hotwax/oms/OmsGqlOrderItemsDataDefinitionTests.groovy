@@ -70,10 +70,35 @@ class OmsGqlOrderItemsDataDefinitionTests {
     static final List<Map> PRODUCTS = [[productId: "P1", internalName: "BOLT-1"], [productId: "P2", internalName: "NUT-2"]]
     static final List<Map> FACILITIES = [[facilityId: "F1", facilityName: "North"], [facilityId: "F2", facilityName: "South"]]
 
+    /**
+     * DAR-BE-308 T1, the value-parity fixture (DataDefinitionDriftGuardTests): the class's fixture plus an order with its
+     * sales channel (DAR-BE-453: units carry it) and a two-unit line split over two ship groups.
+     */
+    static final List<Map> PARITY_ORDERS = ORDERS + [
+            [orderId: "O6", orderName: "#6", externalId: "SH6", statusId: "ORDER_APPROVED", orderTypeId: "SALES_ORDER",
+             orderDate: "2026-10-02T15:00:00Z", grandTotal: "44", currencyUomId: "USD", salesChannelEnumId: "POS_SALES_CHANNEL",
+             paymentPreferences: [], shipGroups: [edges: [group("00001", "F1"), group("00002", "F2")]],
+             billToCustomer: [firstName: "Di", lastName: "Ek"]],
+    ]
+    static final List<Map> PARITY_ITEMS = ITEMS + [
+            item("O6", "00001", "L61", 2, "ITEM_APPROVED", "00001", "P1"),
+            item("O6", "00002", "L61", 1, "ITEM_COMPLETED", "00002", "P1"),
+    ]
+
+    static Server parityServer() {
+        Server s = new Server()
+        s.orders = PARITY_ORDERS
+        s.items = PARITY_ITEMS
+        return s
+    }
+
     /** A HotWax moqui-gql stand-in: filters by the search string, pages by first/after, refuses cost when asked to. */
     static class Server {
         final List<Map> calls = Collections.synchronizedList(new ArrayList<Map>())
         Integer refuseCostAbove = null
+        /** DAR-BE-308 T1: a parity case answers from its own fixture; every other test from the class's. */
+        List<Map> orders = ORDERS
+        List<Map> items = ITEMS
 
         Closure sender() {
             return { String url, Map headers, String body ->
@@ -88,8 +113,8 @@ class OmsGqlOrderItemsDataDefinitionTests {
                 String root
                 List<Map> rows
                 switch (op) {
-                    case "OmsOrderGrain": root = "orders"; rows = ORDERS.findAll { matches(it, (String) vars.q) }; break
-                    case "OmsUnitOrderItems": root = "orderItems"; rows = ITEMS.findAll { matches(it, (String) vars.q) }; break
+                    case "OmsOrderGrain": root = "orders"; rows = orders.findAll { matches(it, (String) vars.q) }; break
+                    case "OmsUnitOrderItems": root = "orderItems"; rows = items.findAll { matches(it, (String) vars.q) }; break
                     case "OmsProductNames": root = "products"; rows = PRODUCTS.findAll { matches(it, (String) vars.q) }; break
                     case "OmsFacilityNames": root = "facilities"; rows = FACILITIES.findAll { matches(it, (String) vars.q) }; break
                     case "OmsExchangeAssocs": root = "orderItemAssocs"; rows = []; break
