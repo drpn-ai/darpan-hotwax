@@ -113,7 +113,9 @@ class OmsGqlOrdersDataDefinitionTests {
     /**
      * DAR-BE-308 T1, the value-parity fixture (DataDefinitionDriftGuardTests): the class's fixture plus two completed
      * originals with an EXC- order each, outside the window (DAR-BE-181). EXC8 has not shipped, so the coded read says O8 is
-     * not completed; EXC12 has, so O12 stays completed. Each EXC- order's units count on its original (DAR-BE-300).
+     * not completed; EXC12 has, so O12 stays completed. Each EXC- order's units count on its original (DAR-BE-300). O7 has
+ * an item whose quantity no bounded decimal holds (OC242). O4 fills every nested list (S99-025) and O5's item is a digital
+ * good (DAR-BE-454), from the class's fixture.
      */
     static final List<Map> PARITY_ORDERS = ORDERS + [
             order(orderId: "O8", orderName: "#8", externalId: "SH8", statusId: "ORDER_COMPLETED", orderDate: "2026-10-01T12:00:00Z",
@@ -134,6 +136,8 @@ class OmsGqlOrdersDataDefinitionTests {
             [orderId: "EXC8", orderItemSeqId: "00001", externalId: "LX8", productId: "P_SKU_B", quantity: 1, statusId: "ITEM_APPROVED", shipGroupSeqId: "00001"],
             [orderId: "O12", orderItemSeqId: "00001", externalId: "L121", productId: "P_SKU_A", quantity: 2, statusId: "ITEM_COMPLETED", shipGroupSeqId: "00001"],
             [orderId: "EXC12", orderItemSeqId: "00001", externalId: "LX12", productId: "P_SKU_A", quantity: 1, statusId: "ITEM_COMPLETED", shipGroupSeqId: "00001"],
+            // OC242: a quantity no bounded decimal holds is never summed or written out
+            [orderId: "O7", orderItemSeqId: "00001", externalId: "L71", productId: "P_SKU_A", quantity: "1E999999999", statusId: "ITEM_COMPLETED", shipGroupSeqId: "00001"],
     ]
 
     static Server parityServer() {

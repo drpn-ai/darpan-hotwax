@@ -89,12 +89,19 @@ class DataDefinitionDriftGuardTests {
     /** DAR-BE-308 T1: fields whose values differ between a pair's reads on its parity fixture, each with its reason. */
     static final Map<String, String> ORDERS_VALUE_ALLOWED = [
             "value:isCompleted": "DAR-BE-181 (2fb6a03): the coded read gives a completed original N while one of its EXC- orders has not shipped (not ORDER_COMPLETED or ORDER_CANCELLED); the definition maps statusId alone. Closed by DAR-BE-308 Task 8 before the orders cutover.",
+            "value:itemQuantity": "OC242: an item quantity no bounded decimal holds (1E999999999) counts nothing in the coded read, so its order's itemQuantity is \"0\"; the definition's sum drops the whole field (absent). Align in DAR-BE-308 Task 8 before the orders cutover.",
     ]
     static final Map<String, String> ORDER_ITEMS_VALUE_ALLOWED = [:]
+    static final Map<String, String> RETURNS_VALUE_ALLOWED = [:]
+    static final Map<String, String> PRODUCTS_VALUE_ALLOWED = [:]
 
-    /** The keeps each orders parity run takes: every field, and the fields whose coded folds the fixture exercises. */
+    /**
+     * The keeps each orders parity run takes: every field, the fields whose coded folds the fixture exercises, and the
+     * nested lists (read only when a keep names them, with their full flags).
+     */
     static final List<List<String>> ORDERS_PARITY_KEEPS = [null,
-            OmsGqlOrdersDataDefinitionTests.BASE + ["isCompleted", "itemQuantity", "orderItems"]]
+            OmsGqlOrdersDataDefinitionTests.BASE + ["isCompleted", "itemQuantity", "orderItems"],
+            OmsGqlOrdersDataDefinitionTests.BASE + ["notes", "statuses", "identifications"]]
 
     @Test
     void ordersDefinitionDeclaresWhatTheCodedOrdersReadOffers() {
@@ -256,12 +263,22 @@ class DataDefinitionDriftGuardTests {
                     OmsGqlOrdersDataDefinitionTests.window(keep))
             Map<String, Map> byId = ((List<Map>) coded.records).collectEntries { [(it.orderId): it] }
             // the fixture must exercise the folds it is here for, or a green run proves nothing
-            assertEquals("N", byId.O8.isCompleted, "DAR-BE-181: O8's EXC- order has not shipped (keep ${keep})")
-            assertEquals("Y", byId.O12.isCompleted, "DAR-BE-181: O12's EXC- order has shipped (keep ${keep})")
+            if (keep == null || keep.contains("isCompleted")) {
+                assertEquals("N", byId.O8.isCompleted, "DAR-BE-181: O8's EXC- order has not shipped (keep ${keep})")
+                assertEquals("Y", byId.O12.isCompleted, "DAR-BE-181: O12's EXC- order has shipped (keep ${keep})")
+            }
             if (keep?.contains("itemQuantity")) {
                 // read only when a keep names it (DAR-BE-251)
                 assertEquals("2", byId.O8.itemQuantity, "DAR-BE-300: O8's unit and EXC8's")
                 assertEquals("3", byId.O12.itemQuantity, "DAR-BE-300: O12's two units and EXC12's")
+                assertEquals("0", byId.O7.itemQuantity, "OC242: an unbounded quantity counts nothing")
+            }
+            if (keep?.contains("orderItems")) {
+                assertEquals("DIGITAL_GOOD", ((List<Map>) byId.O5.orderItems)[0].productTypeId, "DAR-BE-454: the item's product type")
+            }
+            if (keep?.contains("notes")) {
+                assertEquals([true, true, true, true], ["identificationsFull", "shipGroupsFull", "notesFull", "statusesFull"].collect { byId.O4.get(it) },
+                        "S99-025: O4 fills every nested list")
             }
             differences.addAll(valueDifferences((List<Map>) coded.records, (List<Map>) data.records, ["orderId"]))
         }
@@ -281,6 +298,38 @@ class DataDefinitionDriftGuardTests {
         Set<String> differences = valueDifferences((List<Map>) coded.records, (List<Map>) data.records, ["omsOrderId", "lineGroup", "unitOrdinal"])
         assertEquals(new TreeSet<String>(ORDER_ITEMS_VALUE_ALLOWED.keySet()), differences,
                 "OMS_ORDER_ITEMS_GQL_V1 vs extract#HotWaxOmsGqlOrderItems: every value difference is in the allow-list with its reason, and every entry is still a difference")
+    }
+
+    @Test
+    void returnsValuesDifferOnlyWhereAllowed() {
+        Set<String> differences = new TreeSet<String>()
+        List<String> keys = ["R1", "R3", "R4", "R6"]
+        [[[:], OmsGqlReturnsDataDefinitionTests.window()],
+         [[includeReturnsWithoutShopifyRef: true], OmsGqlReturnsDataDefinitionTests.window(options: [includeReturnsWithoutShopifyRef: true])],
+         [[onlyCancelledReturns: true], OmsGqlReturnsDataDefinitionTests.window(options: [onlyCancelledReturns: true])],
+         [[onlyCancelledReturns: true, includeReturnsWithoutShopifyRef: true],
+          OmsGqlReturnsDataDefinitionTests.window(options: [onlyCancelledReturns: true, includeReturnsWithoutShopifyRef: true])],
+         [[lookupKeys: keys, lookupKeyField: "returnId"], [mode: "ids", keys: keys, keyField: "returnId"]]].each { List run ->
+            Map coded = OmsGqlReturnsDataDefinitionTests.coded((Map) run[0])
+            Map data = OmsGqlReturnsDataDefinitionTests.data((Map) run[1])
+            assertTrue(!((List) coded.records).isEmpty() || ((Map) run[0]).onlyCancelledReturns, "a run that reads nothing proves nothing: ${run[0]}")
+            differences.addAll(valueDifferences((List<Map>) coded.records, (List<Map>) data.records, ["returnId"]))
+        }
+        Map<String, Map> byId = ((List<Map>) OmsGqlReturnsDataDefinitionTests.coded().records).collectEntries { [(it.returnId): it] }
+        assertEquals("RO9", byId.R5.exchangeOrderId, "the fixture's exchange fold fires")
+        assertEquals(25, byId.R1.returnTotal, "the fixture's item total fires")
+        assertEquals(new TreeSet<String>(RETURNS_VALUE_ALLOWED.keySet()), differences,
+                "OMS_RETURNS_GQL_V1 vs extract#HotWaxOmsGqlReturns: every value difference is in the allow-list with its reason, and every entry is still a difference")
+    }
+
+    @Test
+    void productsValuesDifferOnlyWhereAllowed() {
+        Map coded = OmsGqlProductsDataDefinitionTests.coded(new OmsGqlProductsDataDefinitionTests.Server())
+        Map data = OmsGqlProductsDataDefinitionTests.data(new OmsGqlProductsDataDefinitionTests.Server())
+        assertTrue(((List) coded.records).size() > 100, "the whole catalogue, past one page: ${((List) coded.records).size()}")
+        Set<String> differences = valueDifferences((List<Map>) coded.records, (List<Map>) data.records, ["productId"])
+        assertEquals(new TreeSet<String>(PRODUCTS_VALUE_ALLOWED.keySet()), differences,
+                "OMS_PRODUCTS_GQL_V1 vs extract#HotWaxOmsGqlProducts: every value difference is in the allow-list with its reason, and every entry is still a difference")
     }
 
     /**
