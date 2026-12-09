@@ -4191,7 +4191,7 @@
    "bind": {
     "all": {
      "variables": {
-      "q": "statusId:SHIPMENT_PACKED shipmentTypeId:SALES_SHIPMENT"
+      "q": "statusId:SHIPMENT_PACKED"
      }
     },
     "ids": {

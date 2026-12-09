@@ -78,7 +78,13 @@ class OmsGqlPackedShipmentsDataDefinitionTests {
                     case "OmsPackedShipments":
                         root = "shipments"
                         if (q.startsWith("shipmentId:")) { Set<String> s = ids("shipmentId"); rows = s.collect { BY_ID[it] }.findAll { it } }
-                        else { assertEquals("statusId:SHIPMENT_PACKED shipmentTypeId:SALES_SHIPMENT", q); rows = PACKED }
+                        else {
+                            // Live gorjana 2026-12-09: shipments(query:) refuses shipmentTypeId (FIELD_NOT_FILTERABLE; filterable:
+                            // shipmentId, statusId, primaryOrderId, originFacilityId, shipmentMethodTypeId, estimatedShipDate), and
+                            // statusId:SHIPMENT_PACKED also answers packed transfers (8 of 364), which the definition drops itself.
+                            assertEquals("statusId:SHIPMENT_PACKED", q)
+                            rows = PACKED + [shipment("S8", "O4", "SHIPMENT_PACKED", "OUT_TRANSFER")]
+                        }
                         break
                     case "OmsPackedShipmentOrders": root = "orders"; Set<String> o = ids("orderId"); rows = ORDERS.findAll { o.contains(it.orderId) }; break
                     case "OmsPackedShipmentItems": root = "orderItems"; Set<String> i = ids("orderId"); rows = ITEMS.findAll { i.contains(it.orderId) }; break
