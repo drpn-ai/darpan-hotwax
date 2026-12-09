@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  DAR-BE-177 (moved from darpan data/SecuritySeedData.xml with the same ids and values): the tenant filter on this
+  component's tenant-owned tables, in core's DARPAN_ACTIVE_COMPANY_SCOPE set. This component depends on darpan, so the
+  set exists first. TenantOwnedEntityFilterContractTests reads these rows with core's.
+-->
+<entity-facade-xml type="darpan-seed">
+    <!-- Audit H12.2: tenant-owned (companyUserGroupId not-null) but was missing from the filter set, so a direct find
+         returned rows across all tenants. -->
+    <moqui.security.EntityFilter entityFilterId="DARPAN_SCOPE_HW_OMS_REST"
+            entityFilterSetId="DARPAN_ACTIVE_COMPANY_SCOPE"
+            entityName="darpan.hotwax.HotWaxOmsRestSourceConfig"
+            filterMap="[companyUserGroupId: activeTenantUserGroupId ?: '__NO_ACTIVE_TENANT__']"/>
+    <!-- DAR-BE-455: a HotWax connection's open-order snapshots (the change mark an audit's read by change compares against) -->
+    <moqui.security.EntityFilter entityFilterId="DARPAN_SCOPE_HW_OPEN_ORDER_SNAPSHOT"
+            entityFilterSetId="DARPAN_ACTIVE_COMPANY_SCOPE"
+            entityName="darpan.hotwax.HotWaxOmsOpenOrderSnapshot"
+            filterMap="[companyUserGroupId: activeTenantUserGroupId ?: '__NO_ACTIVE_TENANT__']"/>
+</entity-facade-xml>
