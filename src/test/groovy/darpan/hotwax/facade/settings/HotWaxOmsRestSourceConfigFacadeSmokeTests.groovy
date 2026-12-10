@@ -654,8 +654,9 @@ class HotWaxOmsRestSourceConfigFacadeSmokeTests {
     /** Swaps OmsGqlClient's one-arg constructor (the one the scripts call) for a scripted sender: orders and their EXCHANGE assocs. */
     private static void serveGqlOrders(List<Map> orders, List<Map> exchangeAssocs) {
         Closure sender = { String url, Map headers, String body ->
-            String root = (JSON_SLURPER.parseText(body).query =~ /\{\s*(\w+)\(/)[0][1]
-            List nodes = root == "orders" ? orders : root == "orderItemAssocs" ? exchangeAssocs : []
+            Map request = (Map) JSON_SLURPER.parseText(body)
+            String root = (request.query =~ /\{\s*(\w+)\(/)[0][1]
+            List nodes = root == "orders" ? orders : root == "orderItemAssocs" ? assocsFiltered(exchangeAssocs, request.variables?.q as String) : []
             return [statusCode: 200, body: groovy.json.JsonOutput.toJson([data: [(root): [edges: nodes.collect { [node: it] },
                     pageInfo: [hasNextPage: false]]], errors: []])]
         }
@@ -665,6 +666,17 @@ class HotWaxOmsRestSourceConfigFacadeSmokeTests {
             c.sleeper = { long ms -> }
             return c
         }
+    }
+
+    /**
+     * The assoc rows HotWax would answer for the query's filter: `orderId:a,b` reads forward (the exchanges an order
+     * makes), `toOrderId:a,b` reads back (DAR-BE-181: the EXC- orders that exchange a completed order).
+     */
+    private static List<Map> assocsFiltered(List<Map> assocs, String q) {
+        java.util.regex.Matcher m = (q ?: "") =~ /\b(orderId|toOrderId):(\S+)/
+        if (!m.find()) return assocs
+        Set<String> ids = m.group(2).split(",") as Set<String>
+        return assocs.findAll { ids.contains(it.get(m.group(1)) as String) }
     }
 
     private Map<String, Object> listFacade(Map<String, Object> parameters) {
