@@ -64,7 +64,7 @@ class OmsGqlSharedPacerTests {
     @DisplayName("the tool factory lends HOTWAX while the component is loaded and takes it back at destroy")
     void theToolFactoryRegistersAndUnregisters() {
         PeakReadPolicy.limitsLoader = { def ec, String t -> new ReadLimits(50, false) }
-        OmsPacingToolFactory factory = new OmsPacingToolFactory()
+        OmsDataDefinitionToolFactory factory = new OmsDataDefinitionToolFactory()
         factory.init(null)
         assertNotNull(SharedPacing.turnFor("HOTWAX", [companyUserGroupId: "TENANT_A"], URL))
         factory.destroy()

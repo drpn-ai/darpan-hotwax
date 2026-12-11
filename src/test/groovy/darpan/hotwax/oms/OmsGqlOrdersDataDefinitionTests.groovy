@@ -459,6 +459,23 @@ class OmsGqlOrdersDataDefinitionTests {
         assertEquals(["O4"], ((List<Map>) d2.records)*.orderId, "a return order is not a sales order")
     }
 
+    /** DAR-BE-308 T4. A read by change asks the coded read's search word for word and writes the same orders. */
+    @Test
+    void aReadByChangeAsksTheCodedSearchAndWritesTheSameOrders() {
+        List<String> changed = ["O1", "O3", "O7", "O404"]
+        Server codedServer = new Server()
+        Map c = coded(codedServer, BASE, [changedOrderIds: changed])
+        Server s = new Server()
+        Map d = data(s, [mode: "changed", keys: changed, from: millis(FROM), thru: millis(THRU), keep: BASE])
+        // O3 is an exchange's original: left out on both paths and listed in the manifest (assertSame compares it)
+        assertEquals(["O1", "O7"], ((List<Map>) d.records)*.orderId.sort())
+        assertEquals(["O3"], ((List<Map>) d.manifest)*.omsOrderId)
+        assertSame(c, d, "by change")
+        String expected = "${OmsGqlQueries.keysFilter("orderId", changed)} ${OmsGqlQueries.placedInFilter(FROM, THRU)}".toString()
+        assertEquals([expected], s.calls.findAll { it.op == "OmsOrderGrain" }*.q)
+        assertEquals(codedServer.calls.findAll { it.op == "OmsOrderGrain" }*.q, s.calls.findAll { it.op == "OmsOrderGrain" }*.q)
+    }
+
     @Test
     void exclusionRulesAskTheirFieldsAndKeepAndCountTheSameOrders() {
         List raw = [[fieldExpression: "productStoreId", operator: "EXCLUDE_IN", filterValues: "STORE_B", sequenceNum: 1],

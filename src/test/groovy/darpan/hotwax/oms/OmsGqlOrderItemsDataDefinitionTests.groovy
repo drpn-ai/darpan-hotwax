@@ -275,6 +275,27 @@ class OmsGqlOrderItemsDataDefinitionTests {
         assertEquals(canonical((List) coded(new Server(), [lookupKeys: ["O5"]]).records), canonical((List) d3.records))
     }
 
+    /**
+     * DAR-BE-308 T4. A read by change (the open-order change reader's ids) asks the coded read's search string word for word:
+     * the ids, sales orders, placed in the window (keysFilter + placedInFilter), and writes the same units. O404 is no order.
+     */
+    @Test
+    void aReadByChangeAsksTheCodedSearchAndWritesTheSameUnits() {
+        List<String> changed = ["O1", "O5", "O404"]
+        Server codedServer = new Server()
+        Map c = coded(codedServer, [changedOrderIds: changed])
+        Server s = new Server()
+        Map d = data(s, [mode: "changed", keys: changed, from: millis(FROM), thru: millis(THRU)])
+        assertFalse(((List) d.records).isEmpty(), "the read by change wrote units")
+        assertEquals(canonical((List) c.records), canonical((List) d.records))
+        assertSameCounts((Map) c.metadata, d)
+        String expected = "${OmsGqlQueries.keysFilter("orderId", changed)} ${OmsGqlQueries.placedInFilter(FROM, THRU)}".toString()
+        assertEquals([expected], s.calls.findAll { it.op == "OmsOrderGrain" }*.q)
+        assertEquals(codedServer.calls.findAll { it.op == "OmsOrderGrain" }*.q, s.calls.findAll { it.op == "OmsOrderGrain" }*.q)
+        assertEquals(OmsOpenOrderChangeReader.KEY, ((Map) definition().changeRead).reader)
+        assertEquals(OmsGqlQueries.LOOKUP_KEYS_CHUNK, ((Map) ((Map) ((List<Map>) definition().steps)[0].bind).changed).chunk)
+    }
+
     @Test
     void exclusionRulesKeepAndCountTheSameUnits() {
         List raw = [[fieldExpression: "unitState", operator: "EXCLUDE_IN", filterValues: "CANCELLED", sequenceNum: 1],

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <moqui-conf xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://moqui.org/xsd/moqui-conf-3.xsd">
-    <!-- DAR-BE-308 T3: data-defined HotWax reads (limits.sharedPacing "HOTWAX") take the tenant's peak share, as coded reads do. -->
+    <!-- DAR-BE-308: data-defined HotWax reads take the tenant's peak share (T3) and read orders by change (T4), as coded reads do. -->
     <tools>
-        <tool-factory class="darpan.hotwax.oms.OmsPacingToolFactory" init-priority="90" disabled="false"/>
+        <tool-factory class="darpan.hotwax.oms.OmsDataDefinitionToolFactory" init-priority="90" disabled="false"/>
     </tools>
 </moqui-conf>

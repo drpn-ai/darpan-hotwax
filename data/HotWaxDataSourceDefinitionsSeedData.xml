@@ -79,6 +79,9 @@
   },
   "timeoutSeconds": 120
  },
+ "changeRead": {
+  "reader": "HOTWAX_OPEN_ORDERS"
+ },
  "limits": {
   "sharedPacing": "HOTWAX",
   "maxCostPerCall": 1000,
@@ -150,6 +153,16 @@
      },
      "idPattern": "[A-Za-z0-9_\\-]{1,40}",
      "separator": ","
+    },
+    "changed": {
+     "variables": {
+      "q": "orderId:{ids} orderTypeId:SALES_ORDER orderDate:>={from} orderDate:<{thru}"
+     },
+     "chunk": 100,
+     "parallel": 4,
+     "idPattern": "[A-Za-z0-9_\\-]{1,40}",
+     "separator": ",",
+     "instantFormat": "ISO_INSTANT"
     }
    },
    "paging": {
@@ -775,6 +788,9 @@
   },
   "timeoutSeconds": 120
  },
+ "changeRead": {
+  "reader": "HOTWAX_OPEN_ORDERS"
+ },
  "limits": {
   "sharedPacing": "HOTWAX",
   "maxCostPerCall": 1000,
@@ -1101,6 +1117,16 @@
      },
      "idPattern": "[A-Za-z0-9_\\-]{1,40}",
      "separator": ","
+    },
+    "changed": {
+     "variables": {
+      "q": "orderId:{ids} orderTypeId:SALES_ORDER orderDate:>={from} orderDate:<{thru}"
+     },
+     "chunk": 100,
+     "parallel": 4,
+     "idPattern": "[A-Za-z0-9_\\-]{1,40}",
+     "separator": ",",
+     "instantFormat": "ISO_INSTANT"
     }
    },
    "paging": {

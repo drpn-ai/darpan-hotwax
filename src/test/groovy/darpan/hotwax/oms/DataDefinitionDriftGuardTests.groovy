@@ -64,20 +64,12 @@ class DataDefinitionDriftGuardTests {
             exchangeManifestMaxEntries: "DAR-BE-318: the manifest cap is fixed in the definition's drop sidecar (max); a dataset refresh's larger cap has no counterpart.",
             withOrderItems            : "DAR-BE-368: the definition serves orderItems as a field (S40d 47787cf), not as an option: the cutover must turn the switch into the orderItems keep field.",
             keepExchangeOrders        : "DAR-BE-345: the definition always leaves exchange orders out.",
-            changedSince              : "DAR-BE-356: the definition has no changed-since read.",
-            takeChangeMark            : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
-            changeMarkFromDate        : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
-            changeMarkSince           : "DAR-BE-455: the definition has no changed-since read.",
             "filterField:completedLineIds": OmsGqlOrdersDataDefinitionTests.CODED_ONLY_FIELDS.completedLineIds,
             "recordField:completedLineIds": OmsGqlOrdersDataDefinitionTests.CODED_ONLY_FIELDS.completedLineIds,
     ]
     static final Map<String, String> ORDER_ITEMS_ALLOWED = [
             keepRuleFields: "Ruling 3b2b-10: each coded unit carries copies of the order scalars Keep reads; the definition's filter overlays the order level instead.",
             orderStatusIds: "Declared by the coded read only to refuse it (the GraphQL read cannot filter by status). extract#DataDefinedSource does not declare it, so Moqui would drop it silently: the cutover must refuse it too.",
-            changedSince  : "DAR-BE-356: the definition has no changed-since read.",
-            takeChangeMark    : "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
-            changeMarkFromDate: "DAR-BE-455: the definition takes no open-order snapshot (no change mark).",
-            changeMarkSince   : "DAR-BE-455: the definition has no changed-since read.",
     ]
     static final Map<String, String> RETURNS_ALLOWED = [
             withReturnCredit                         : "DAR-BE-192 / DAR-BE-445: the definition does not read the credit HotWax gave each return (returnCredit) nor its adjustments (returnGrandTotal, returnRefundDiscrepancy, returnGiftCardRefund, returnMemoTotal).",
@@ -132,6 +124,31 @@ class DataDefinitionDriftGuardTests {
         assertEquals(CODED_KEY_FIELDS.keySet() + DATA_ONLY.keySet(), definitions().keySet(),
                 "a definition without a pair (or a data-only reason) in this guard, or a pair without a definition")
         assertEquals([] as Set, CODED_KEY_FIELDS.keySet().intersect(DATA_ONLY.keySet()), "a definition is paired or data-only, not both")
+    }
+
+    /**
+     * DAR-BE-308 T4. A definition reads by change (changeRead, the open-order change reader) exactly where its coded read
+     * declares changedSince; every other definition refuses a read by change with CHANGED_READ_REFUSED, so the audit reads
+     * its whole window, never a narrower read answered as complete.
+     */
+    @Test
+    void aReadByChangeIsServedExactlyWhereTheCodedReadServesIt() {
+        Map<String, String> coded = [OMS_ORDERS_GQL_V1: "extract#HotWaxOmsGqlOrders", OMS_ORDER_ITEMS_GQL_V1: "extract#HotWaxOmsGqlOrderItems",
+                                     OMS_RETURNS_GQL_V1: "extract#HotWaxOmsGqlReturns", OMS_PRODUCTS_GQL_V1: "extract#HotWaxOmsGqlProducts"]
+        File services = hotwaxFile("service/reconciliation/HotWaxOmsExtractionServices.xml")
+        definitions().each { String id, Map definition ->
+            boolean codedByChange = coded.containsKey(id) && serviceInParameters(services, coded.get(id)).contains("changedSince")
+            String reader = ((Map) definition.changeRead)?.reader as String
+            assertEquals(codedByChange, reader != null, "${id}: reads by change exactly where its coded read does")
+            if (reader != null) {
+                assertEquals(OmsOpenOrderChangeReader.KEY, reader, id)
+            } else {
+                String refusal = darpan.datasource.DataDefinedExtract.changeReadRefusal(id, reader, null)
+                assertTrue(refusal.startsWith(darpan.audit.AuditRecentReadSupport.CHANGED_READ_REFUSED), "${id}: ${refusal}")
+            }
+        }
+        assertEquals(["OMS_ORDERS_GQL_V1", "OMS_ORDER_ITEMS_GQL_V1"] as Set,
+                definitions().findAll { k, v -> v.changeRead != null }.keySet(), "the two the coded open-order snapshots serve")
     }
 
     // ---------------------------------------------------------------- the comparison

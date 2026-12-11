@@ -1,5 +1,8 @@
 package darpan.hotwax.oms
 
+import darpan.audit.AuditRecentReadSupport
+import darpan.datasource.ChangeReader
+import darpan.datasource.ChangeReaders
 import darpan.datasource.DataDefinedExtract
 import darpan.datasource.GraphQlTransport
 import darpan.facade.common.TenantAccessSupport
@@ -37,6 +40,8 @@ class DataDefinedOrderItemsServiceSmokeTests {
 
     private ExecutionContext ec
     private Closure originalFactory
+    /** DAR-BE-308 T4: the open-order change reader the component lent at boot (if it did), put back after each test. */
+    private ChangeReader originalReader
 
     @BeforeAll
     void setup() {
@@ -65,11 +70,13 @@ class DataDefinedOrderItemsServiceSmokeTests {
                 connectTimeoutSeconds: 5, readTimeoutSeconds: 10, isActive: "Y", canReadOrders: "Y",
                 createdDate: CREATED, lastUpdatedDate: CREATED])
         originalFactory = DataDefinedExtract.transportFactory
+        originalReader = ChangeReaders.forKey(OmsOpenOrderChangeReader.KEY)
     }
 
     @AfterAll
     void cleanup() {
         DataDefinedExtract.transportFactory = originalFactory
+        restoreReader()
         ReconciliationSmokeTestSupport.cleanupMoqui(ec)
     }
 
@@ -77,6 +84,12 @@ class DataDefinedOrderItemsServiceSmokeTests {
     void reset() {
         ec.message.clearErrors()
         DataDefinedExtract.transportFactory = originalFactory
+        restoreReader()
+    }
+
+    private void restoreReader() {
+        if (originalReader != null) ChangeReaders.register(OmsOpenOrderChangeReader.KEY, originalReader)
+        else ChangeReaders.unregister(OmsOpenOrderChangeReader.KEY)
     }
 
     private OmsGqlOrderItemsDataDefinitionTests.Server serve() {
@@ -114,6 +127,52 @@ class DataDefinedOrderItemsServiceSmokeTests {
         }
         assertTrue(((List) result.warnings).any { it.toString().contains("had no Shopify order or line id") }, result.warnings?.toString())
         assertTrue(server.calls.every { it.url == "https://oms.test/rest/s1/graphql" && it.apiKey == "k" })
+    }
+
+    /**
+     * DAR-BE-308 T4. Through the service: a read by change asks the change reader (with the run's context and the config),
+     * reads only the orders it names within the window, and answers its change mark; takeChangeMark alone takes the mark and
+     * reads the window as before.
+     */
+    @Test
+    void aReadByChangeReadsWhatTheReaderNamesAndAnswersItsMark() {
+        OmsGqlOrderItemsDataDefinitionTests.Server server = serve()
+        List<Map> asked = []
+        ChangeReaders.register(OmsOpenOrderChangeReader.KEY, { def ecx, Map c, Map record, String configId ->
+            asked << [changedSince: c.changedSince, changeMarkSince: c.changeMarkSince, configId: configId, tenant: record.companyUserGroupId]
+            return [errors: [], warnings: ["basis snapshot reused"], changedKeys: c.changedSince ? ["O1"] : null, changeMark: "SNAP_2"]
+        } as ChangeReader)
+        Map window = [windowStart: "2026-10-01T00:00:00Z", windowEnd: "2026-10-03T00:00:00Z"]
+        Map changed = call(window + [changedSince: "2026-10-02T00:00:00Z", changeMarkSince: "SNAP_1", fileName: "items-changed.json"])
+        assertTrue(((List) (changed.errors ?: [])).isEmpty(), changed.errors?.toString())
+        assertEquals("SNAP_2", changed.changeMark)
+        assertEquals(["O1"], fileRecords(changed)*.omsOrderId.unique())
+        assertEquals(1, ((Map) changed.requestMetadata).changedKeyCount)
+        assertTrue(((List) changed.warnings).contains("basis snapshot reused"), changed.warnings?.toString())
+        assertEquals("SNAP_1", asked[0].changeMarkSince)
+        assertEquals(CONFIG_ID, asked[0].configId)
+        assertEquals(TENANT, asked[0].tenant)
+        assertTrue(server.calls.findAll { it.op == "OmsOrderGrain" }.every { (it.q as String).startsWith("orderId:O1 ") })
+
+        Map marked = call(window + [takeChangeMark: true])
+        assertTrue(((List) (marked.errors ?: [])).isEmpty(), marked.errors?.toString())
+        assertEquals("SNAP_2", marked.changeMark)
+        assertTrue(fileRecords(marked)*.omsOrderId.unique().size() > 1, "taking a mark still reads the whole window")
+    }
+
+    /** DAR-BE-308 T4. With no change reader loaded, a read by change is refused before any call: the audit reads whole. */
+    @Test
+    void aReadByChangeWithNoReaderIsRefusedBeforeAnyCall() {
+        OmsGqlOrderItemsDataDefinitionTests.Server server = serve()
+        ChangeReaders.unregister(OmsOpenOrderChangeReader.KEY)
+        Map refused = call([windowStart: "2026-10-01T00:00:00Z", windowEnd: "2026-10-03T00:00:00Z", changedSince: "2026-10-02T00:00:00Z"])
+        assertTrue(((List) refused.errors).any { it.toString().startsWith(AuditRecentReadSupport.CHANGED_READ_REFUSED) }, refused.errors?.toString())
+        assertEquals([], server.calls)
+        ec.message.clearErrors()
+        // A window read that only asks for a mark is not refused: it reads, with no mark.
+        Map plain = call([windowStart: "2026-10-01T00:00:00Z", windowEnd: "2026-10-03T00:00:00Z", takeChangeMark: true])
+        assertTrue(((List) (plain.errors ?: [])).isEmpty(), plain.errors?.toString())
+        assertEquals(null, plain.changeMark)
     }
 
     /** DAR-BE-318 (3b1-8): a dataset refresh names its window field; a data-defined read honours only its definition's own. */
