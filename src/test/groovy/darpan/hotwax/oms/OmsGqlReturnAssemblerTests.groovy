@@ -45,9 +45,12 @@ class OmsGqlReturnAssemblerTests {
         Map built = OmsGqlReturnAssembler.build(node(), [item()], lookups())
 
         // orderProductStoreId (DAR-BE-068) is the one GraphQL-only key: filterable, never in keepFieldsBase, so
-        // projection strips it and the compared record stays identical to REST's.
-        assertEquals(expected.keySet().toList(), built.keySet().toList() - ["orderProductStoreId", "orderNetsuiteId", "orderGrandTotal", "fromPartyId", "returnDate", "daysBeforeEntry", "orderId"], "same keys, same order as REST")
-        assertEquals(expected.toString(), normalized(built.findAll { !(it.key in ["orderProductStoreId", "orderNetsuiteId", "orderGrandTotal", "fromPartyId", "returnDate", "daysBeforeEntry", "orderId"]) }).toString())
+        // projection strips it and the compared record stays identical to REST's. DAR-BE-481: destinationFacilityId is
+        // GraphQL-only too (REST never read it), kept so a finding names the facility.
+        List<String> gqlOnly = ["orderProductStoreId", "orderNetsuiteId", "orderGrandTotal", "fromPartyId", "returnDate", "daysBeforeEntry", "orderId",
+                                "destinationFacilityId"]
+        assertEquals(expected.keySet().toList(), built.keySet().toList() - gqlOnly, "same keys, same order as REST")
+        assertEquals(expected.toString(), normalized(built.findAll { !(it.key in gqlOnly) }).toString())
     }
 
     @Test
@@ -335,6 +338,17 @@ class OmsGqlReturnAssemblerTests {
         assertEquals(["BLIND_RETURN_CUST", "DISCONTINUED"], ["BLIND_RETURN_CUST", "DISCONTINUED", "1133911", "M505684", null, ""]
                 .findAll { OmsGqlReturnAssembler.isPlaceholderParty(it as String) })
         assertFalse(OmsGqlReturnAssembler.build(node(), [item()], lookups()).containsKey("returnFromAccount"))
+    }
+
+    @Test
+    void aReturnCarriesTheFacilityItComesBackTo() {
+        // DAR-BE-481 (Malbon DAR-CLIENT-017): a return's HotWax facility, which a finding about a return missing from
+        // NetSuite names beside the location.
+        assertEquals("100009", OmsGqlReturnAssembler.build(node(destinationFacilityId: " 100009 "), [item()], lookups()).destinationFacilityId)
+        Map none = OmsGqlReturnAssembler.build(node(destinationFacilityId: " "), [item()], lookups())
+        assertTrue(none.containsKey("destinationFacilityId"))
+        assertNull(none.destinationFacilityId, "a blank facility is none, never invented")
+        assertNull(OmsGqlReturnAssembler.build(node(), [item()], lookups()).destinationFacilityId)
     }
 
     @Test

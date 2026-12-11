@@ -57,7 +57,7 @@ class OmsReturnsKeepParityTests {
     private static final long THRU = 1790899200000L   // 2026-10-02T00:00:00Z
     /** The OMS_RETURNS_GQL connector's keepFieldsBase: what an interactive side projects to. */
     private static final List<String> BASE = ["returnId", "shopifyReturnId", "externalId", "orderExternalId", "statusId", "entryDate",
-                                              "returnTotal", "currencyUomId", "returnChannelEnumId"]
+                                              "returnTotal", "currencyUomId", "returnChannelEnumId", "destinationFacilityId"]
     private static final String SERVICES = "service/reconciliation/HotWaxOmsExtractionServices.xml"
 
     private final ExecutionContext ec = [getResource: { ->

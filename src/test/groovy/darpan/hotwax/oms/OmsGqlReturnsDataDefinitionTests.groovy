@@ -10,6 +10,7 @@ import groovy.json.JsonSlurper
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertNull
 import static org.junit.jupiter.api.Assertions.assertTrue
 
 /**
@@ -30,7 +31,7 @@ class OmsGqlReturnsDataDefinitionTests {
     static final String FROM = "2026-10-01T00:00:00Z"
     static final String THRU = "2026-10-03T00:00:00Z"
     static final List<String> BASE = ["returnId", "shopifyReturnId", "externalId", "orderExternalId", "statusId", "entryDate", "returnTotal",
-                                      "currencyUomId", "returnChannelEnumId"]
+                                      "currencyUomId", "returnChannelEnumId", "destinationFacilityId"]
 
     private static Map ident(String type, String value, String thru = null) {
         return [returnIdentificationTypeId: type, idValue: value, thruDate: thru]
@@ -42,11 +43,13 @@ class OmsGqlReturnsDataDefinitionTests {
     }
 
     static final List<Map> RETURNS = [
-            ret("R1", "RETURN_REQUESTED", "SHR1", "2026-10-01T05:00:00Z", [ident("SHOPIFY_RTN_ID", "111"), ident("NETSUITE_CM_ID", "CM1")]),
+            // DAR-BE-481: the facility the return comes back to, trimmed; blank is none (R2).
+            ret("R1", "RETURN_REQUESTED", "SHR1", "2026-10-01T05:00:00Z", [ident("SHOPIFY_RTN_ID", "111"), ident("NETSUITE_CM_ID", "CM1")],
+                    [destinationFacilityId: " 100009 "]),
             // No externalId: the Shopify id is the third identification (an ended one and a WARRANTY one skipped), and the
             // join-key fallback writes it into externalId.
             ret("R2", "RETURN_RECEIVED", null, "2026-10-01T09:00:00Z", [ident("SHOPIFY_RTN_ID", "222", "2026-01-01T00:00:00Z"),
-                    ident("SHOPIFY_RETURN_ID", "WARRANTY-ab"), ident("SHOPIFY_RETURN_ID", "333")]),
+                    ident("SHOPIFY_RETURN_ID", "WARRANTY-ab"), ident("SHOPIFY_RETURN_ID", "333")], [destinationFacilityId: " "]),
             ret("R3", "RETURN_REQUESTED", " ", "2026-10-01T10:00:00Z", [ident("AFTSHIP_WTY_RMA_ID", "W1")]),   // no Shopify reference
             ret("R4", "RETURN_CANCELLED", "SHR4", "2026-10-01T11:00:00Z", []),
             ret("R5", "RETURN_REQUESTED", "SHR5", "2026-10-02T01:00:00Z", []),                                  // an exchange, blocked
@@ -287,6 +290,11 @@ class OmsGqlReturnsDataDefinitionTests {
         assertEquals(["00001", "00002"], ((List<Map>) byId.R1.items)*.returnItemSeqId, "items in returnItemSeqId order")
         assertEquals([20, 5], ((List<Map>) byId.R1.items)*.lineAmount)
         assertEquals(25, byId.R1.returnTotal)
+        // DAR-BE-481: both reads carry the facility, and keep it on the connector's base (a finding names it).
+        assertEquals("100009", byId.R1.destinationFacilityId)
+        assertEquals("100009", ((List<Map>) coded().records).find { it.returnId == "R1" }.destinationFacilityId)
+        assertNull(byId.R2.destinationFacilityId, "blank is none")
+        assertEquals("100009", ((List<Map>) data(window(keep: BASE)).records).find { it.returnId == "R1" }.destinationFacilityId)
         assertEquals(["SHO1", "NSO1", "RO1", "CM1", 2], [byId.R1.orderExternalId, byId.R1.orderNetsuiteId, byId.R1.orderId,
                                                          byId.R1.netsuiteCreditMemoId, byId.R1.daysBeforeEntry])
         assertEquals(["333", "333"], [byId.R2.shopifyReturnId, byId.R2.externalId], "the third identification, then the join-key fallback")

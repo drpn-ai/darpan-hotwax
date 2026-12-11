@@ -180,6 +180,9 @@ class OmsGqlReturnAssembler {
         }
         record.currencyUomId = node.currencyUomId
         record.returnChannelEnumId = node.returnChannelEnumId
+        // DAR-BE-481: the facility the return comes back to (HotWax Return.destinationFacilityId), kept on the connector's
+        // base so a finding about a return names it (Malbon's outstanding list, DAR-CLIENT-017). Blank is none.
+        record.destinationFacilityId = normalize(node.destinationFacilityId)
         // DAR-BE-094 R8: who the return is from (DISCONTINUED on gorjana's discontinued-stock returns). Filterable only,
         // like orderProductStoreId: not in keepFieldsBase, so the compared record stays REST's.
         record.fromPartyId = normalize(node.fromPartyId)

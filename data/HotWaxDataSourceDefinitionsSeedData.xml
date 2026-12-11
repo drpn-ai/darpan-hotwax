@@ -2746,7 +2746,7 @@
   {
    "id": "returns",
    "kind": "query",
-   "document": "query OmsReturns($q: String, $first: Int, $after: String) {\n  returns(query: $q, sortKey: RETURN_ID, first: $first, after: $after) {\n    edges { node { returnId statusId entryDate returnDate externalId currencyUomId returnChannelEnumId fromPartyId\n      identifications(first: 4) { returnIdentificationTypeId idValue thruDate } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
+   "document": "query OmsReturns($q: String, $first: Int, $after: String) {\n  returns(query: $q, sortKey: RETURN_ID, first: $first, after: $after) {\n    edges { node { returnId statusId entryDate returnDate externalId currencyUomId returnChannelEnumId fromPartyId destinationFacilityId\n      identifications(first: 4) { returnIdentificationTypeId idValue thruDate } } }\n    pageInfo { hasNextPage endCursor }\n  }\n}",
    "connectionAt": "returns",
    "recordsAt": "edges[*].node",
    "hasNextAt": "pageInfo.hasNextPage",
@@ -2967,6 +2967,17 @@
       "args": [
        {
         "copy": "fromPartyId"
+       }
+      ]
+     }
+    },
+    {
+     "set": "destinationFacilityId",
+     "value": {
+      "fn": "text",
+      "args": [
+       {
+        "copy": "destinationFacilityId"
        }
       ]
      }
@@ -4109,7 +4120,8 @@
    "openReturnOnOrderStatus",
    "netsuiteCreditMemoId",
    "warrantyId",
-   "returnFromAccount"
+   "returnFromAccount",
+   "destinationFacilityId"
   ],
   "keepRecordFields": true,
   "keepAlways": [
